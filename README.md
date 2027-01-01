@@ -1,10 +1,10 @@
 # Hearthscreen
 
-World of Warcraft addon. `/hs` opens the list. Click a title and the player window opens on top of the game, takes focus, and drags.
+The video plays in a Windows app, not in the addon. `overlay/` is that app. It attaches to **Wow.exe** only: while Warcraft is the window in front, the video sits on top of it. Alt-tab to anything else and the video hides. It does not stay on top of other programs.
 
-The files call each other. `List.lua` asks `Queue.lua` to select a row. `Queue.lua` calls `Player.lua`, which shows `HearthscreenPlayer` at `DIALOG` strata (above the game). Drag the bar. Escape or X closes it.
+Build and run it from [overlay/README.md](overlay/README.md). Paste the YouTube link into its bar and press Enter.
 
-The client will not paint a YouTube stream inside that frame. The window is the focused player over the game, and the address in it is selected so you can copy it.
+The addon (`/hs`) is still the in-game list. The game itself cannot draw the stream.
 
 ## Install
 
