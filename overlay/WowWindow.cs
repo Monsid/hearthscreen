@@ -9,6 +9,7 @@ internal static class WowWindow
     public const uint SwpNoSize = 0x0001;
     public const uint SwpNoMove = 0x0002;
     public const uint SwpNoActivate = 0x0010;
+    public const uint GaRoot = 2;
     public const int GwlExStyle = -20;
     public const int WsExLayered = 0x00080000;
     public const uint LwaAlpha = 2;
