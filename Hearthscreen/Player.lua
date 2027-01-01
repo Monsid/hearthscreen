@@ -17,6 +17,7 @@ local input
 local stage
 local stageText
 local cells = {}
+local seps = {}
 local built = false
 
 local function RememberPoint()
@@ -82,18 +83,22 @@ local function Layout()
   stageText:SetPoint("TOPLEFT", stage, "TOPLEFT", 16, -16)
   stageText:SetPoint("BOTTOMRIGHT", stage, "BOTTOMRIGHT", -16, 16)
 
-  local function Place(startIndex, count, x0, span)
-    local cell = span / count
-    local band = h * CODE
-    for i = 1, count do
-      local cellTex = cells[startIndex + i - 1]
-      cellTex:ClearAllPoints()
-      cellTex:SetSize(math.max(2, cell - 1), math.max(4, band - 2))
-      cellTex:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", x0 + ((i - 1) * cell), 1)
-    end
+  local x0 = w * 0.04
+  local slot = (w * 0.92) / TOTAL
+  local band = h * CODE
+  local sepW = math.max(3, slot * 0.28)
+  for i = 1, TOTAL do
+    local x = x0 + ((i - 1) * slot)
+    seps[i]:ClearAllPoints()
+    seps[i]:SetSize(sepW, math.max(4, band - 2))
+    seps[i]:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", x, 1)
+    cells[i]:ClearAllPoints()
+    cells[i]:SetSize(math.max(2, slot - sepW - 1), math.max(4, band - 2))
+    cells[i]:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", x + sepW, 1)
   end
-  Place(1, ID_BITS, w * 0.04, w * 0.74)
-  Place(ID_BITS + 1, ALPHA_BITS, w * 0.80, w * 0.16)
+  seps[TOTAL + 1]:ClearAllPoints()
+  seps[TOTAL + 1]:SetSize(sepW, math.max(4, band - 2))
+  seps[TOTAL + 1]:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", x0 + (TOTAL * slot), 1)
 end
 
 local function ApplySize()
@@ -292,6 +297,15 @@ local function Build()
   stageText:SetJustifyH("CENTER")
   stageText:SetJustifyV("MIDDLE")
   stageText:SetText("Paste a link above, or /hs and a link.")
+
+  for i = 1, TOTAL + 1 do
+    local sep = frame:CreateTexture(nil, "OVERLAY", nil, 4)
+    sep:SetColorTexture(1, 0, 0, 1)
+    if sep.SetIgnoreParentAlpha then
+      sep:SetIgnoreParentAlpha(true)
+    end
+    seps[i] = sep
+  end
 
   for i = 1, TOTAL do
     local cell = frame:CreateTexture(nil, "OVERLAY", nil, 3)

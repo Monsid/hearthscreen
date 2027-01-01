@@ -15,14 +15,16 @@ internal sealed class TrackedFrame
 internal static class FrameTracker
 {
     private const string Alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-";
+    private const int IdBits = 66;
+    private const int AlphaBits = 7;
+    private const int TotalBits = IdBits + AlphaBits;
 
     public static TrackedFrame? Find(Bitmap bitmap)
     {
         var data = bitmap.LockBits(new Rectangle(0, 0, bitmap.Width, bitmap.Height), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
         byte[] bytes;
         int stride;
-        var gold = new List<Edge>();
-        var codes = new List<Edge>();
+        var reds = new List<Point>();
         try
         {
             stride = data.Stride;
@@ -31,73 +33,16 @@ internal static class FrameTracker
             for (var y = 0; y < bitmap.Height; y += 2)
             {
                 var row = y * stride;
-                var goldLeft = -1;
-                var goldRight = -1;
-                var goldCount = 0;
-                var codeLeft = -1;
-                var codeRight = -1;
-                var white = 0;
-                var black = 0;
-                var changes = 0;
-                var have = false;
-                var prevWhite = false;
                 for (var x = 0; x < bitmap.Width; x += 2)
                 {
                     var i = row + (x * 4);
                     var b = bytes[i];
                     var g = bytes[i + 1];
                     var r = bytes[i + 2];
-                    if (r > 150 && g > 80 && b < 160 && r > g && g + 15 > b && r - b > 40)
+                    if (r > 190 && g < 70 && b < 70)
                     {
-                        if (goldLeft < 0)
-                        {
-                            goldLeft = x;
-                        }
-
-                        goldRight = x;
-                        goldCount++;
+                        reds.Add(new Point(x, y));
                     }
-
-                    var lum = r + g + b;
-                    var isWhite = lum > 520;
-                    var isBlack = lum < 70;
-                    if (!isWhite && !isBlack)
-                    {
-                        continue;
-                    }
-
-                    if (codeLeft < 0)
-                    {
-                        codeLeft = x;
-                    }
-
-                    codeRight = x;
-                    if (isWhite)
-                    {
-                        white++;
-                    }
-                    else
-                    {
-                        black++;
-                    }
-
-                    if (have && isWhite != prevWhite)
-                    {
-                        changes++;
-                    }
-
-                    prevWhite = isWhite;
-                    have = true;
-                }
-
-                if (goldLeft >= 0 && goldRight - goldLeft > 340 && goldCount > (goldRight - goldLeft) / 8)
-                {
-                    gold.Add(new Edge(goldLeft, y, goldRight));
-                }
-
-                if (changes >= 8 && white >= 12 && black >= 8 && codeRight - codeLeft > 300)
-                {
-                    codes.Add(new Edge(codeLeft, y, codeRight));
                 }
             }
         }
@@ -106,118 +51,152 @@ internal static class FrameTracker
             bitmap.UnlockBits(data);
         }
 
-        TrackedFrame? best = null;
-        var bestArea = 0;
-        foreach (var code in codes)
+        if (reds.Count < TotalBits)
         {
-            Edge? bottom = null;
-            Edge? top = null;
-            foreach (var edge in gold)
-            {
-                if (Math.Abs(edge.Right - code.Right) > 80 && edge.Right < code.Right)
-                {
-                    continue;
-                }
+            return null;
+        }
 
-                if (edge.Y >= code.Y - 8 && edge.Y <= code.Y + 48)
-                {
-                    if (bottom == null || edge.Y > bottom.Value.Y)
-                    {
-                        bottom = edge;
-                    }
-                }
+        var rows = new Dictionary<int, List<int>>();
+        foreach (var point in reds)
+        {
+            var key = point.Y / 6;
+            if (!rows.TryGetValue(key, out var xs))
+            {
+                xs = new List<int>();
+                rows[key] = xs;
             }
 
-            if (bottom == null)
-            {
-                continue;
-            }
+            xs.Add(point.X);
+        }
 
-            foreach (var edge in gold)
-            {
-                if (edge.Y > code.Y - 120)
-                {
-                    continue;
-                }
-
-                if (Math.Abs(edge.Left - bottom.Value.Left) > 48 || Math.Abs(edge.Right - bottom.Value.Right) > 48)
-                {
-                    continue;
-                }
-
-                if (top == null || edge.Y < top.Value.Y)
-                {
-                    top = edge;
-                }
-            }
-
-            if (top == null)
+        TrackedFrame? best = null;
+        var bestScore = 0;
+        foreach (var pair in rows)
+        {
+            var ticks = Ticks(pair.Value);
+            if (ticks.Count != TotalBits + 1)
             {
                 continue;
             }
 
-            var width = bottom.Value.Right - top.Value.Left;
-            var height = bottom.Value.Y - top.Value.Y;
-            if (width < 300 || height < 160)
+            var pitch = (ticks[^1] - ticks[0]) / (double)TotalBits;
+            if (pitch < 4)
+            {
+                continue;
+            }
+
+            var regular = true;
+            for (var i = 1; i < ticks.Count; i++)
+            {
+                var expected = ticks[0] + (pitch * i);
+                if (Math.Abs(ticks[i] - expected) > pitch * 0.45)
+                {
+                    regular = false;
+                    break;
+                }
+            }
+
+            if (!regular)
+            {
+                continue;
+            }
+
+            var y = (pair.Key * 6) + 2;
+            var bits = new int[TotalBits];
+            for (var i = 0; i < TotalBits; i++)
+            {
+                var x = (int)Math.Round((ticks[i] + ticks[i + 1]) / 2.0);
+                bits[i] = Bright(bytes, stride, bitmap.Width, bitmap.Height, x, y) ? 1 : 0;
+            }
+
+            var id = DecodeId(bits);
+            if (id == null)
+            {
+                continue;
+            }
+
+            var frameWidth = (int)Math.Round((ticks[^1] - ticks[0]) / 0.92);
+            var frameLeft = ticks[0] - (int)Math.Round(frameWidth * 0.04);
+            var top = FindTop(bytes, stride, bitmap.Width, frameLeft, frameLeft + frameWidth, y);
+            var height = top >= 0
+                ? (int)Math.Round((y - top) / 0.965)
+                : (int)Math.Round(frameWidth * 9.0 / 16.0);
+            if (top < 0)
+            {
+                top = Math.Max(0, y - (int)Math.Round(height * 0.965));
+            }
+
+            if (frameWidth < 300 || height < 160)
             {
                 continue;
             }
 
             var stage = new Rectangle(
-                top.Value.Left + (int)Math.Round(width * 0.012),
-                top.Value.Y + (int)Math.Round(height * 0.08),
-                Math.Max(80, (int)Math.Round(width * 0.976)),
+                frameLeft + (int)Math.Round(frameWidth * 0.012),
+                top + (int)Math.Round(height * 0.08),
+                Math.Max(80, (int)Math.Round(frameWidth * 0.976)),
                 Math.Max(60, (int)Math.Round(height * 0.85)));
-            var area = stage.Width * stage.Height;
-            if (area <= bestArea)
+            if (stage.Width * stage.Height <= bestScore)
             {
                 continue;
             }
 
-            bestArea = area;
-            var origin = new Point(top.Value.Left, top.Value.Y);
+            bestScore = stage.Width * stage.Height;
             best = new TrackedFrame
             {
                 Stage = stage,
-                VideoId = ReadId(bytes, stride, bitmap.Width, bitmap.Height, origin, width, height),
-                Alpha = ReadAlpha(bytes, stride, bitmap.Width, bitmap.Height, origin, width, height),
+                VideoId = id,
+                Alpha = DecodeAlpha(bits),
             };
         }
 
         return best;
     }
 
-    private readonly record struct Edge(int Left, int Y, int Right);
-
-    private static string? ReadId(byte[] bytes, int stride, int width, int height, Point topLeft, int frameWidth, int frameHeight)
+    private static List<int> Ticks(List<int> xs)
     {
-        var bits = new int[66];
-        var any = false;
-        for (var i = 0; i < 66; i++)
+        xs.Sort();
+        var ticks = new List<int>();
+        var sum = 0;
+        var count = 0;
+        var anchor = xs[0];
+        foreach (var x in xs)
         {
-            var fx = 0.04 + ((i + 0.5) * 0.74 / 66.0);
-            var x = topLeft.X + (int)Math.Round(frameWidth * fx);
-            var y = topLeft.Y + (int)Math.Round(frameHeight * 0.965);
-            var on = Bright(bytes, stride, width, height, x, y);
-            bits[i] = on ? 1 : 0;
-            if (on)
+            if (count > 0 && x - anchor > 8)
             {
-                any = true;
+                ticks.Add(sum / count);
+                sum = 0;
+                count = 0;
             }
+
+            sum += x;
+            count++;
+            anchor = x;
         }
 
-        if (!any)
+        if (count > 0)
         {
-            return null;
+            ticks.Add(sum / count);
         }
 
+        return ticks;
+    }
+
+    private static string? DecodeId(int[] bits)
+    {
+        var any = false;
         var id = new StringBuilder(11);
         for (var c = 0; c < 11; c++)
         {
             var value = 0;
             for (var b = 0; b < 6; b++)
             {
-                value = (value << 1) | bits[(c * 6) + b];
+                var bit = bits[(c * 6) + b];
+                value = (value << 1) | bit;
+                if (bit == 1)
+                {
+                    any = true;
+                }
             }
 
             if (value < 0 || value >= Alphabet.Length)
@@ -228,43 +207,83 @@ internal static class FrameTracker
             id.Append(Alphabet[value]);
         }
 
+        if (!any)
+        {
+            return null;
+        }
+
         var text = id.ToString();
         return text == "AAAAAAAAAAA" ? null : text;
     }
 
-    private static int ReadAlpha(byte[] bytes, int stride, int width, int height, Point topLeft, int frameWidth, int frameHeight)
+    private static int DecodeAlpha(int[] bits)
     {
         var value = 0;
-        for (var i = 0; i < 7; i++)
+        for (var i = 0; i < AlphaBits; i++)
         {
-            var fx = 0.80 + ((i + 0.5) * 0.16 / 7.0);
-            var x = topLeft.X + (int)Math.Round(frameWidth * fx);
-            var y = topLeft.Y + (int)Math.Round(frameHeight * 0.965);
-            value = (value << 1) | (Bright(bytes, stride, width, height, x, y) ? 1 : 0);
+            value = (value << 1) | bits[IdBits + i];
         }
 
         return value is >= 25 and <= 100 ? value : 100;
+    }
+
+    private static int FindTop(byte[] bytes, int stride, int width, int left, int right, int above)
+    {
+        var found = -1;
+        for (var y = 0; y < above - 80; y += 2)
+        {
+            var hits = 0;
+            var min = int.MaxValue;
+            var max = -1;
+            var start = Math.Max(0, left - 8);
+            var end = Math.Min(width - 1, right + 8);
+            var row = y * stride;
+            for (var x = start; x <= end; x += 2)
+            {
+                var i = row + (x * 4);
+                var b = bytes[i];
+                var g = bytes[i + 1];
+                var r = bytes[i + 2];
+                if (r > 150 && g > 80 && b < 160 && r > g && r - b > 40)
+                {
+                    hits++;
+                    if (x < min)
+                    {
+                        min = x;
+                    }
+
+                    if (x > max)
+                    {
+                        max = x;
+                    }
+                }
+            }
+
+            if (hits > 12 && Math.Abs(min - left) < 36 && Math.Abs(max - right) < 36)
+            {
+                found = y;
+                break;
+            }
+        }
+
+        return found;
     }
 
     private static bool Bright(byte[] bytes, int stride, int width, int height, int x, int y)
     {
         var total = 0;
         var count = 0;
-        for (var dy = -1; dy <= 1; dy++)
+        for (var dy = -2; dy <= 2; dy++)
         {
-            for (var dx = -1; dx <= 1; dx++)
+            var py = y + dy;
+            if (py < 0 || py >= height || x < 0 || x >= width)
             {
-                var px = x + dx;
-                var py = y + dy;
-                if (px < 0 || py < 0 || px >= width || py >= height)
-                {
-                    continue;
-                }
-
-                var i = (py * stride) + (px * 4);
-                total += bytes[i] + bytes[i + 1] + bytes[i + 2];
-                count++;
+                continue;
             }
+
+            var i = (py * stride) + (x * 4);
+            total += bytes[i] + bytes[i + 1] + bytes[i + 2];
+            count++;
         }
 
         return count > 0 && (total / count) > 280;
