@@ -12,4 +12,4 @@ You do not need the .NET SDK. From this folder:
 .\Hearthscreen.exe
 ```
 
-Paste a YouTube link in the bar and press Enter. Drag the gold bar. Drag the corner to resize. The window stays inside the Warcraft window.
+The app finds the in-game player by the colored dots on its four corners and sits the video on the black area. Drag that in-game window and the video follows. Update the addon (`Player.lua`) and `/reload`, or the dots are not there and the video will not lock on.

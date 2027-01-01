@@ -79,6 +79,19 @@ local function Build()
   Edge("TOPLEFT", "BOTTOMLEFT", false)
   Edge("TOPRIGHT", "BOTTOMRIGHT", false)
 
+  -- Corner marks the Windows app uses to find this frame. The video covers the black
+  -- area only, so these stay visible while you drag.
+  local function Corner(point, r, g, b)
+    local marker = frame:CreateTexture(nil, "OVERLAY", nil, 7)
+    marker:SetSize(8, 8)
+    marker:SetColorTexture(r, g, b, 1)
+    marker:SetPoint("CENTER", frame, point, 0, 0)
+  end
+  Corner("TOPLEFT", 1, 0, 1)
+  Corner("BOTTOMRIGHT", 1, 0, 1)
+  Corner("TOPRIGHT", 0, 1, 1)
+  Corner("BOTTOMLEFT", 0, 1, 1)
+
   local drag = CreateFrame("Button", nil, frame)
   drag:SetPoint("TOPLEFT", 2, -2)
   drag:SetPoint("TOPRIGHT", -28, -2)

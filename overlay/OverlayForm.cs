@@ -26,7 +26,9 @@ internal sealed class OverlayForm : Form
     private bool _placed;
     private bool _allowShow;
     private bool _covering;
-    private Point _lastScreen = new(int.MinValue, int.MinValue);
+    private Bitmap? _capture;
+    private Rectangle _lastRect;
+    private bool _tracking;
 
     public OverlayForm(string initialLink)
     {
@@ -37,7 +39,7 @@ internal sealed class OverlayForm : Form
         ClientSize = new Size(520, 340);
         BackColor = Color.FromArgb(199, 148, 71);
         Padding = new Padding(2);
-        MinimumSize = new Size(MinWidth, MinHeight);
+        MinimumSize = new Size(100, 70);
 
         var title = new Panel
         {
@@ -244,18 +246,24 @@ internal sealed class OverlayForm : Form
             return;
         }
 
-        var wowWidth = rect.Right - rect.Left;
-        var wowHeight = rect.Bottom - rect.Top;
-        if (!_placed)
+        Rectangle stage;
+        try
         {
-            _offset = new Point(Math.Max(8, (wowWidth - Width) / 2), 48);
-            _placed = true;
+            var found = FindStage(rect);
+            if (found == null)
+            {
+                Park();
+                return;
+            }
+
+            stage = found.Value;
+        }
+        catch
+        {
+            return;
         }
 
-        var maxX = Math.Max(0, wowWidth - Width);
-        var maxY = Math.Max(0, wowHeight - Height);
-        _offset = new Point(Math.Clamp(_offset.X, 0, maxX), Math.Clamp(_offset.Y, 0, maxY));
-        RaiseOverWow(rect.Left + _offset.X, rect.Top + _offset.Y);
+        RaiseOverWow(stage.X, stage.Y, stage.Width, stage.Height);
     }
 
     protected override bool ShowWithoutActivation => true;
@@ -273,7 +281,8 @@ internal sealed class OverlayForm : Form
         }
 
         _covering = false;
-        _lastScreen = new Point(int.MinValue, int.MinValue);
+        _tracking = false;
+        _lastRect = Rectangle.Empty;
         _allowShow = true;
         if (!Visible)
         {
@@ -295,7 +304,8 @@ internal sealed class OverlayForm : Form
         }
 
         _covering = false;
-        _lastScreen = new Point(int.MinValue, int.MinValue);
+        _tracking = false;
+        _lastRect = Rectangle.Empty;
         if (IsHandleCreated)
         {
             WowWindow.SetWindowPos(Handle, WowWindow.HwndNotTopmost, 0, 0, 0, 0, WowWindow.SwpNoMove | WowWindow.SwpNoSize | WowWindow.SwpNoActivate);
@@ -304,10 +314,43 @@ internal sealed class OverlayForm : Form
         Hide();
     }
 
-    private void RaiseOverWow(int x, int y)
+    private Rectangle? FindStage(WowWindow.Rect wow)
     {
-        var pos = new Point(x, y);
-        if (_covering && _lastScreen == pos)
+        var width = wow.Right - wow.Left;
+        var height = wow.Bottom - wow.Top;
+        if (width < 80 || height < 80 || width > 8000 || height > 8000)
+        {
+            return null;
+        }
+
+        if (_capture == null || _capture.Width != width || _capture.Height != height)
+        {
+            _capture?.Dispose();
+            _capture = new Bitmap(width, height, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+        }
+
+        using (var graphics = Graphics.FromImage(_capture))
+        {
+            graphics.CopyFromScreen(wow.Left, wow.Top, 0, 0, new Size(width, height), CopyPixelOperation.SourceCopy);
+        }
+
+        var stage = FrameTracker.FindStage(_capture);
+        if (stage == null)
+        {
+            return null;
+        }
+
+        return new Rectangle(wow.Left + stage.Value.X, wow.Top + stage.Value.Y, stage.Value.Width, stage.Value.Height);
+    }
+
+    private void RaiseOverWow(int x, int y, int width, int height)
+    {
+        var rect = new Rectangle(x, y, width, height);
+        if (_tracking
+            && Math.Abs(_lastRect.X - rect.X) < 3
+            && Math.Abs(_lastRect.Y - rect.Y) < 3
+            && Math.Abs(_lastRect.Width - rect.Width) < 3
+            && Math.Abs(_lastRect.Height - rect.Height) < 3)
         {
             return;
         }
@@ -318,9 +361,10 @@ internal sealed class OverlayForm : Form
             Show();
         }
 
-        WowWindow.SetWindowPos(Handle, WowWindow.HwndTopmost, x, y, 0, 0, WowWindow.SwpNoSize | WowWindow.SwpNoActivate);
-        _lastScreen = pos;
+        WowWindow.SetWindowPos(Handle, WowWindow.HwndTopmost, x, y, width, height, WowWindow.SwpNoActivate);
+        _lastRect = rect;
         _covering = true;
+        _tracking = true;
     }
 
     private void TitleMouseDown(object? sender, MouseEventArgs e)
