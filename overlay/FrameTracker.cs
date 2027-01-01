@@ -212,10 +212,12 @@ internal static class FrameTracker
 
     private static Rectangle FitVideo(int frameLeft, int frameTop, int frameWidth, int frameHeight)
     {
+        var titleH = Math.Max(46, (int)Math.Round(frameHeight * 0.14));
+        var codeH = Math.Max(36, (int)Math.Round(frameHeight * 0.10));
         var boxX = frameLeft + (int)Math.Round(frameWidth * 0.02);
-        var boxY = frameTop + (int)Math.Round(frameHeight * 0.09);
-        var boxW = (int)Math.Round(frameWidth * 0.96);
-        var boxH = (int)Math.Round(frameHeight * 0.81);
+        var boxY = frameTop + titleH + 6;
+        var boxW = Math.Max(80, (int)Math.Round(frameWidth * 0.96));
+        var boxH = Math.Max(60, frameHeight - titleH - codeH - 12);
         var vidW = boxW;
         var vidH = (int)Math.Round(vidW * 9.0 / 16.0);
         if (vidH > boxH)
@@ -226,22 +228,44 @@ internal static class FrameTracker
 
         var x = boxX + ((boxW - vidW) / 2);
         var y = boxY + ((boxH - vidH) / 2);
+        var bottom = frameTop + frameHeight - codeH;
+        if (y < boxY)
+        {
+            y = boxY;
+        }
+
+        if (y + vidH > bottom)
+        {
+            vidH = Math.Max(48, bottom - y);
+            vidW = (int)Math.Round(vidH * 16.0 / 9.0);
+            x = boxX + ((boxW - vidW) / 2);
+        }
+
         return new Rectangle(x, y, Math.Max(1, vidW), Math.Max(1, vidH));
     }
 
     private static Rectangle ClampInside(Rectangle stage, int frameLeft, int frameTop, int frameWidth, int frameHeight)
     {
+        var titleH = Math.Max(46, (int)Math.Round(frameHeight * 0.14));
+        var codeH = Math.Max(36, (int)Math.Round(frameHeight * 0.10));
         var left = frameLeft + 2;
-        var top = frameTop + 2;
+        var top = frameTop + titleH;
         var right = frameLeft + frameWidth - 2;
-        var bottom = frameTop + frameHeight - 2;
+        var bottom = frameTop + frameHeight - codeH;
         var x = Math.Max(stage.X, left);
         var y = Math.Max(stage.Y, top);
         var farX = Math.Min(stage.Right, right);
         var farY = Math.Min(stage.Bottom, bottom);
-        if (farX - x < 40 || farY - y < 24)
+        if (farY - y < 48)
         {
-            return new Rectangle(left, top, Math.Max(40, right - left), Math.Max(24, bottom - top));
+            y = top;
+            farY = Math.Max(top + 48, bottom);
+        }
+
+        if (farX - x < 80)
+        {
+            x = left;
+            farX = Math.Max(left + 80, right);
         }
 
         var width = farX - x;
@@ -254,7 +278,14 @@ internal static class FrameTracker
             fitW = (int)Math.Round(fitH * 16.0 / 9.0);
         }
 
-        return new Rectangle(x + ((width - fitW) / 2), y + ((height - fitH) / 2), Math.Max(1, fitW), Math.Max(1, fitH));
+        var placeX = x + ((width - fitW) / 2);
+        var placeY = y + ((height - fitH) / 2);
+        if (placeY < top)
+        {
+            placeY = top;
+        }
+
+        return new Rectangle(placeX, placeY, Math.Max(1, fitW), Math.Max(1, fitH));
     }
 
     private static int TickRow(List<Point> points, int left, int right)

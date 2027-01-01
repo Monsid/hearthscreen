@@ -172,9 +172,21 @@ internal sealed class OverlayForm : Form
             try
             {
                 var held = FrameTracker.Find(_capture!);
-                if (!string.IsNullOrEmpty(held?.VideoId) && NearAnchor(rect, held))
+                if (held != null)
                 {
-                    Accept(held.VideoId);
+                    var nx = rect.Left + held.Stage.X;
+                    var ny = rect.Top + held.Stage.Y;
+                    if (!string.IsNullOrEmpty(held.VideoId) && NearAnchor(rect, held))
+                    {
+                        Accept(held.VideoId);
+                    }
+
+                    if (ny > _anchor.Y + 12 && Math.Abs(nx - _anchor.X) < 90)
+                    {
+                        RaiseOverWow(nx, ny, held.Stage.Width, held.Stage.Height);
+                        _anchor = new Rectangle(nx, ny, held.Stage.Width, held.Stage.Height);
+                        _anchorWow = rect;
+                    }
                 }
             }
             catch

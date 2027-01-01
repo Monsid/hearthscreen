@@ -102,11 +102,16 @@ local function Layout()
   if not w or w < 50 then
     return
   end
-  titleBar:SetHeight(h * TITLE)
-  local boxX = w * 0.02
-  local boxY = h * 0.09
-  local boxW = w * 0.96
-  local boxH = h * 0.81
+  local titleH = math.max(46, math.floor(h * 0.14))
+  titleBar:SetHeight(titleH)
+  local boxX = math.floor(w * 0.02)
+  local boxY = titleH + 6
+  local boxW = math.floor(w * 0.96)
+  local boxBottom = h - math.max(36, math.floor(h * 0.10))
+  local boxH = boxBottom - boxY
+  if boxH < 60 then
+    boxH = 60
+  end
   local vidW = boxW
   local vidH = vidW * 9 / 16
   if vidH > boxH then
