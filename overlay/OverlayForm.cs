@@ -21,7 +21,8 @@ internal sealed class OverlayForm : Form
     private bool _resizing;
     private Size _resizeGrab;
     private Point _resizeStart;
-    private string? _pendingUrl;
+    private string? _pendingId;
+    private bool _playerReady;
     private bool _webReady;
     private bool _placed;
     private bool _allowShow;
@@ -175,16 +176,43 @@ internal sealed class OverlayForm : Form
             await _video.EnsureCoreWebView2Async(env);
             _video.CoreWebView2.Settings.IsStatusBarEnabled = false;
             _video.CoreWebView2.Settings.AreBrowserAcceleratorKeysEnabled = false;
+            _video.CoreWebView2.SetVirtualHostNameToFolderMapping(
+                "hearthscreen.app",
+                folder,
+                Microsoft.Web.WebView2.Core.CoreWebView2HostResourceAccessKind.Allow);
+            File.WriteAllText(Path.Combine(folder, "player.html"), PlayerPage);
+            _video.CoreWebView2.NavigationCompleted += (_, args) =>
+            {
+                if (!args.IsSuccess)
+                {
+                    return;
+                }
+
+                var source = _video.CoreWebView2.Source ?? "";
+                if (!source.StartsWith("https://hearthscreen.app/", StringComparison.Ordinal))
+                {
+                    return;
+                }
+
+                _playerReady = true;
+                if (_pendingId != null)
+                {
+                    _video.CoreWebView2.ExecuteScriptAsync("play('" + _pendingId + "')");
+                }
+            };
             _webReady = true;
             _status.Visible = false;
             _video.Visible = true;
-            if (_pendingUrl != null)
+            if (_pendingId != null || !string.IsNullOrWhiteSpace(_link.Text))
             {
-                _video.CoreWebView2.Navigate(_pendingUrl);
-            }
-            else if (!string.IsNullOrWhiteSpace(_link.Text))
-            {
-                Play(_link.Text);
+                if (_pendingId == null)
+                {
+                    Play(_link.Text);
+                }
+                else
+                {
+                    ShowPlayer();
+                }
             }
             else
             {
@@ -208,12 +236,28 @@ internal sealed class OverlayForm : Form
             return;
         }
 
-        _pendingUrl = "https://www.youtube-nocookie.com/embed/" + id + "?autoplay=1&rel=0&modestbranding=1";
+        _pendingId = id;
         _status.Visible = false;
         _video.Visible = true;
-        if (_webReady && _video.CoreWebView2 != null)
+        ShowPlayer();
+    }
+
+    private void ShowPlayer()
+    {
+        if (!_webReady || _video.CoreWebView2 == null)
         {
-            _video.CoreWebView2.Navigate(_pendingUrl);
+            return;
+        }
+
+        if (!_playerReady)
+        {
+            _video.CoreWebView2.Navigate("https://hearthscreen.app/player.html");
+            return;
+        }
+
+        if (_pendingId != null)
+        {
+            _video.CoreWebView2.ExecuteScriptAsync("play('" + _pendingId + "')");
         }
     }
 
@@ -425,6 +469,26 @@ internal sealed class OverlayForm : Form
     private static readonly Regex LinkPattern = new(
         @"youtu\.be/(?<id>[\w-]+)|[?&]v=(?<id>[\w-]+)|/(?:embed|shorts|live|v)/(?<id>[\w-]+)",
         RegexOptions.Compiled | RegexOptions.IgnoreCase);
+
+    private const string PlayerPage = """
+        <!doctype html>
+        <html>
+        <head>
+        <meta name="referrer" content="strict-origin-when-cross-origin">
+        <style>html,body{margin:0;background:#000;height:100%}iframe{border:0;width:100%;height:100%}</style>
+        </head>
+        <body>
+        <iframe id="player" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen
+          referrerpolicy="strict-origin-when-cross-origin"></iframe>
+        <script>
+        function play(id) {
+          var frame = document.getElementById('player');
+          frame.src = 'https://www.youtube.com/embed/' + id + '?autoplay=1&rel=0&modestbranding=1&origin=https%3A%2F%2Fhearthscreen.app';
+        }
+        </script>
+        </body>
+        </html>
+        """;
 
     private const string BlankPage = """
         <!doctype html><html><body style="margin:0;background:#080503;color:#e0b15a;font:16px Segoe UI,sans-serif;display:grid;place-items:center;height:100vh">
