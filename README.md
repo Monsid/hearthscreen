@@ -5,7 +5,7 @@ A YouTube queue for **World of Warcraft** (Midnight retail and Forever) that liv
 Blizzard does not let addons embed a browser, a webview, or a video stream. That is a client limit, not a missing setting, and it is the same on Midnight and on Forever. Hearthscreen does the two things that *are* possible:
 
 1. **This addon** keeps a queue inside the game (`/hs`, or the addon compartment button).
-2. **The Hearthscreen window** (the web app) is the actual YouTube player. Put WoW in windowed mode and snap the two side by side, or float the player over the game.
+2. **The Hearthscreen player** is the YouTube window. The list stays on the page. Click a video and a small window pops up. Drag the bar at the top of that window to move it over the game. Close it with the X.
 
 ## Install
 
