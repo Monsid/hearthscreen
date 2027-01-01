@@ -97,23 +97,18 @@ local function Layout()
 end
 
 local function ApplySize()
-  local w = math.floor(UIParent:GetWidth() * 0.5)
-  if w < 640 then
-    w = 640
+  local db = HS.DB()
+  local w = db.width
+  local h = db.height
+  if type(w) ~= "number" or type(h) ~= "number" or w < 400 or h < 220 then
+    w = math.floor(UIParent:GetWidth() * 0.5)
+    if w < 640 then
+      w = 640
+    end
+    h = math.floor(w * 9 / 16)
   end
-  local h = math.floor(w * 9 / 16)
   frame:SetSize(w, h)
   Layout()
-end
-
-local function Corner(point, r, g, b)
-  local marker = frame:CreateTexture(nil, "OVERLAY", nil, 7)
-  marker:SetSize(10, 10)
-  marker:SetColorTexture(r, g, b, 1)
-  marker:SetPoint("CENTER", frame, point, 0, 0)
-  if marker.SetIgnoreParentAlpha then
-    marker:SetIgnoreParentAlpha(true)
-  end
 end
 
 local function Build()
@@ -128,6 +123,23 @@ local function Build()
   frame:SetClampedToScreen(true)
   frame:SetMovable(true)
   frame:EnableMouse(true)
+  frame:SetResizable(true)
+  if not pcall(function()
+    frame:SetResizeBounds(400, 220, 2400, 1600)
+  end) then
+    pcall(function()
+      frame:SetMinResize(400, 220)
+      frame:SetMaxResize(2400, 1600)
+    end)
+  end
+  frame:SetScript("OnSizeChanged", function(_, w, h)
+    if not w or w < 50 then
+      return
+    end
+    HS.DB().width = w
+    HS.DB().height = h
+    Layout()
+  end)
   frame:Hide()
 
   local bg = frame:CreateTexture(nil, "BACKGROUND")
@@ -181,10 +193,48 @@ local function Build()
   Bracket("BOTTOMLEFT", 2, 2)
   Bracket("BOTTOMRIGHT", -2, 2)
 
-  Corner("TOPLEFT", 1, 0, 1)
-  Corner("BOTTOMRIGHT", 1, 0, 1)
-  Corner("TOPRIGHT", 0, 1, 1)
-  Corner("BOTTOMLEFT", 0, 1, 1)
+  local function Grip(point1, point2, horizontal, thickness, direction)
+    local grip = CreateFrame("Button", nil, frame)
+    grip:SetPoint(point1, frame, point1, 0, 0)
+    grip:SetPoint(point2, frame, point2, 0, 0)
+    if horizontal then
+      grip:SetHeight(thickness)
+    else
+      grip:SetWidth(thickness)
+    end
+    grip:SetScript("OnMouseDown", function(_, button)
+      if button == "LeftButton" then
+        frame:StartSizing(direction)
+      end
+    end)
+    grip:SetScript("OnMouseUp", function()
+      frame:StopMovingOrSizing()
+      RememberPoint()
+    end)
+    return grip
+  end
+  Grip("TOPLEFT", "TOPRIGHT", true, 8, "TOP")
+  Grip("BOTTOMLEFT", "BOTTOMRIGHT", true, 8, "BOTTOM")
+  Grip("TOPLEFT", "BOTTOMLEFT", false, 8, "LEFT")
+  Grip("TOPRIGHT", "BOTTOMRIGHT", false, 8, "RIGHT")
+  local function CornerGrip(point, direction)
+    local grip = CreateFrame("Button", nil, frame)
+    grip:SetSize(18, 18)
+    grip:SetPoint(point, frame, point, 0, 0)
+    grip:SetScript("OnMouseDown", function(_, button)
+      if button == "LeftButton" then
+        frame:StartSizing(direction)
+      end
+    end)
+    grip:SetScript("OnMouseUp", function()
+      frame:StopMovingOrSizing()
+      RememberPoint()
+    end)
+  end
+  CornerGrip("TOPLEFT", "TOPLEFT")
+  CornerGrip("TOPRIGHT", "TOPRIGHT")
+  CornerGrip("BOTTOMLEFT", "BOTTOMLEFT")
+  CornerGrip("BOTTOMRIGHT", "BOTTOMRIGHT")
 
   titleBar = CreateFrame("Button", nil, frame)
   titleBar:SetPoint("TOPLEFT", 8, -2)
@@ -234,6 +284,7 @@ local function Build()
   close:SetScript("OnClick", function()
     frame:Hide()
   end)
+  close:SetFrameLevel(frame:GetFrameLevel() + 30)
 
   stage = frame:CreateTexture(nil, "ARTWORK")
   stage:SetColorTexture(0.02, 0.02, 0.02, 1)

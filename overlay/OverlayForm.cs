@@ -84,32 +84,51 @@ internal sealed class OverlayForm : Form
         {
             var folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Hearthscreen");
             Directory.CreateDirectory(folder);
-            var env = await Microsoft.Web.WebView2.Core.CoreWebView2Environment.CreateAsync(null, folder);
+            var options = new Microsoft.Web.WebView2.Core.CoreWebView2EnvironmentOptions("--autoplay-policy=no-user-gesture-required");
+            var env = await Microsoft.Web.WebView2.Core.CoreWebView2Environment.CreateAsync(null, folder, options);
             await _video.EnsureCoreWebView2Async(env);
             _video.CoreWebView2.Settings.IsStatusBarEnabled = false;
             _video.CoreWebView2.Settings.AreBrowserAcceleratorKeysEnabled = false;
+            _video.CoreWebView2.Settings.UserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
             _video.CoreWebView2.SetVirtualHostNameToFolderMapping(
                 "hearthscreen.app",
                 folder,
                 Microsoft.Web.WebView2.Core.CoreWebView2HostResourceAccessKind.Allow);
             File.WriteAllText(Path.Combine(folder, "player.html"), PlayerPage);
-            _video.CoreWebView2.NavigationCompleted += (_, args) =>
+            _video.CoreWebView2.WebMessageReceived += (_, args) =>
             {
-                if (!args.IsSuccess)
+                var message = args.TryGetWebMessageAsString();
+                if (message == "ended")
+                {
+                    _ = OnEnded();
+                }
+                else if (message == "login")
+                {
+                    StartLogin();
+                }
+            };
+            _video.CoreWebView2.NavigationCompleted += async (_, args) =>
+            {
+                if (!args.IsSuccess || _video.CoreWebView2 == null)
                 {
                     return;
                 }
 
                 var source = _video.CoreWebView2.Source ?? "";
-                if (!source.StartsWith("https://hearthscreen.app/", StringComparison.Ordinal))
+                if (source.StartsWith("https://hearthscreen.app/", StringComparison.Ordinal))
                 {
+                    _playerReady = true;
+                    if (_pendingId != null)
+                    {
+                        _video.CoreWebView2.ExecuteScriptAsync("play('" + _pendingId + "')");
+                    }
+
                     return;
                 }
 
-                _playerReady = true;
-                if (_pendingId != null)
+                if (source.Contains("youtube.com/watch", StringComparison.OrdinalIgnoreCase))
                 {
-                    _video.CoreWebView2.ExecuteScriptAsync("play('" + _pendingId + "')");
+                    await FitWatchPage();
                 }
             };
             _webReady = true;
@@ -215,6 +234,84 @@ internal sealed class OverlayForm : Form
         }
     }
 
+    private async Task OnEnded()
+    {
+        if (_video.CoreWebView2 == null || string.IsNullOrEmpty(_pendingId))
+        {
+            return;
+        }
+
+        if (!await LoggedIn())
+        {
+            return;
+        }
+
+        _video.CoreWebView2.Navigate("https://www.youtube.com/watch?v=" + _pendingId + "&list=RD" + _pendingId + "&autoplay=1");
+    }
+
+    private void StartLogin()
+    {
+        if (_video.CoreWebView2 == null)
+        {
+            return;
+        }
+
+        var next = string.IsNullOrEmpty(_pendingId)
+            ? "https://www.youtube.com/"
+            : "https://www.youtube.com/watch?v=" + _pendingId + "&list=RD" + _pendingId + "&autoplay=1";
+        _video.CoreWebView2.Navigate("https://accounts.google.com/ServiceLogin?service=youtube&continue=" + Uri.EscapeDataString(next));
+    }
+
+    private async Task<bool> LoggedIn()
+    {
+        if (_video.CoreWebView2 == null)
+        {
+            return false;
+        }
+
+        var cookies = await _video.CoreWebView2.CookieManager.GetCookiesAsync("https://www.youtube.com");
+        foreach (var cookie in cookies)
+        {
+            if (cookie.Name is "LOGIN_INFO" or "SAPISID" or "__Secure-1PAPISID")
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private async Task FitWatchPage()
+    {
+        for (var i = 0; i < 8; i++)
+        {
+            await Task.Delay(700);
+            if (_video.CoreWebView2 == null)
+            {
+                return;
+            }
+
+            var source = _video.CoreWebView2.Source ?? "";
+            if (!source.Contains("youtube.com/watch", StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+
+            await _video.CoreWebView2.ExecuteScriptAsync("""
+                (function () {
+                  if (!document.getElementById('hs-fit')) {
+                    var css = document.createElement('style');
+                    css.id = 'hs-fit';
+                    css.textContent = 'ytd-masthead,#secondary,#comments,#guide,ytd-mini-guide-renderer,#related{display:none!important}ytd-watch-flexy{--ytd-watch-flexy-sidebar-width:0px!important}#primary,ytd-watch-flexy #player{max-width:none!important;width:100%!important}';
+                    document.documentElement.appendChild(css);
+                  }
+                  var btn = document.querySelector('.ytp-autonav-toggle-button');
+                  if (btn && btn.getAttribute('aria-checked') === 'false') btn.click();
+                })();
+                """);
+        }
+    }
+
     private void ShowPlayer()
     {
         if (!_webReady || _video.CoreWebView2 == null || _pendingId == null)
@@ -222,8 +319,10 @@ internal sealed class OverlayForm : Form
             return;
         }
 
-        if (!_playerReady)
+        var source = _video.CoreWebView2.Source ?? "";
+        if (!_playerReady || !source.StartsWith("https://hearthscreen.app/", StringComparison.Ordinal))
         {
+            _playerReady = false;
             _video.CoreWebView2.Navigate("https://hearthscreen.app/player.html");
             return;
         }
@@ -300,15 +399,54 @@ internal sealed class OverlayForm : Form
         <html>
         <head>
         <meta name="referrer" content="strict-origin-when-cross-origin">
-        <style>html,body{margin:0;background:#000;height:100%}iframe{border:0;width:100%;height:100%}</style>
+        <style>
+          html,body{margin:0;background:#000;height:100%;color:#f0d78c;font-family:Georgia,serif}
+          iframe{border:0;width:100%;height:100%}
+          #end{display:none;position:absolute;inset:0;align-items:center;justify-content:center;flex-direction:column;gap:14px;background:#140e08;text-align:center;padding:24px}
+          #end h1{font-size:22px;font-weight:normal;margin:0}
+          #end p{margin:0;color:#d9c7a2;font-size:14px;max-width:360px}
+          button{background:#3a280f;color:#f3e2ad;border:1px solid #e0b15a;padding:8px 16px;font:inherit;cursor:pointer}
+          button.quiet{background:transparent;border-color:#6d5830}
+        </style>
         </head>
         <body>
         <iframe id="player" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen
           referrerpolicy="strict-origin-when-cross-origin"></iframe>
+        <div id="end">
+          <h1>That's the end of this one</h1>
+          <p>Log in to YouTube and it will keep playing what your account would play next.</p>
+          <button onclick="login()">Log in to YouTube</button>
+          <button class="quiet" onclick="dismiss()">Not now</button>
+        </div>
         <script>
         function play(id) {
+          window.__hsId = id;
+          document.getElementById('end').style.display = 'none';
           var frame = document.getElementById('player');
-          frame.src = 'https://www.youtube.com/embed/' + id + '?autoplay=1&rel=0&modestbranding=1&origin=https%3A%2F%2Fhearthscreen.app';
+          frame.style.display = 'block';
+          frame.src = 'https://www.youtube.com/embed/' + id + '?autoplay=1&rel=0&modestbranding=1&enablejsapi=1&origin=https%3A%2F%2Fhearthscreen.app';
+          setTimeout(hook, 700);
+        }
+        function hook() {
+          var frame = document.getElementById('player');
+          if (!frame.contentWindow) return;
+          frame.contentWindow.postMessage(JSON.stringify({event:'listening', id:'hs', channel:'widget'}), '*');
+          frame.contentWindow.postMessage(JSON.stringify({event:'command', func:'addEventListener', args:['onStateChange'], id:'hs', channel:'widget'}), '*');
+        }
+        window.addEventListener('message', function (e) {
+          var data = e.data;
+          if (typeof data === 'string') {
+            try { data = JSON.parse(data); } catch (err) { return; }
+          }
+          if (!data || data.event !== 'onStateChange' || data.info !== 0) return;
+          if (window.chrome && window.chrome.webview) window.chrome.webview.postMessage('ended');
+          document.getElementById('end').style.display = 'flex';
+        });
+        function login() {
+          if (window.chrome && window.chrome.webview) window.chrome.webview.postMessage('login');
+        }
+        function dismiss() {
+          document.getElementById('end').style.display = 'none';
         }
         </script>
         </body>

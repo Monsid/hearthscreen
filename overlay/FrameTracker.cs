@@ -18,11 +18,11 @@ internal static class FrameTracker
 
     public static TrackedFrame? Find(Bitmap bitmap)
     {
-        var magentas = new List<Point>();
-        var cyans = new List<Point>();
         var data = bitmap.LockBits(new Rectangle(0, 0, bitmap.Width, bitmap.Height), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
         byte[] bytes;
         int stride;
+        var gold = new List<Edge>();
+        var codes = new List<Edge>();
         try
         {
             stride = data.Stride;
@@ -31,20 +31,73 @@ internal static class FrameTracker
             for (var y = 0; y < bitmap.Height; y += 2)
             {
                 var row = y * stride;
+                var goldLeft = -1;
+                var goldRight = -1;
+                var goldCount = 0;
+                var codeLeft = -1;
+                var codeRight = -1;
+                var white = 0;
+                var black = 0;
+                var changes = 0;
+                var have = false;
+                var prevWhite = false;
                 for (var x = 0; x < bitmap.Width; x += 2)
                 {
                     var i = row + (x * 4);
                     var b = bytes[i];
                     var g = bytes[i + 1];
                     var r = bytes[i + 2];
-                    if (r > 210 && b > 210 && g < 45)
+                    if (r > 150 && g > 80 && b < 160 && r > g && g + 15 > b && r - b > 40)
                     {
-                        magentas.Add(new Point(x, y));
+                        if (goldLeft < 0)
+                        {
+                            goldLeft = x;
+                        }
+
+                        goldRight = x;
+                        goldCount++;
                     }
-                    else if (g > 210 && b > 210 && r < 45)
+
+                    var lum = r + g + b;
+                    var isWhite = lum > 520;
+                    var isBlack = lum < 70;
+                    if (!isWhite && !isBlack)
                     {
-                        cyans.Add(new Point(x, y));
+                        continue;
                     }
+
+                    if (codeLeft < 0)
+                    {
+                        codeLeft = x;
+                    }
+
+                    codeRight = x;
+                    if (isWhite)
+                    {
+                        white++;
+                    }
+                    else
+                    {
+                        black++;
+                    }
+
+                    if (have && isWhite != prevWhite)
+                    {
+                        changes++;
+                    }
+
+                    prevWhite = isWhite;
+                    have = true;
+                }
+
+                if (goldLeft >= 0 && goldRight - goldLeft > 340 && goldCount > (goldRight - goldLeft) / 8)
+                {
+                    gold.Add(new Edge(goldLeft, y, goldRight));
+                }
+
+                if (changes >= 8 && white >= 12 && black >= 8 && codeRight - codeLeft > 300)
+                {
+                    codes.Add(new Edge(codeLeft, y, codeRight));
                 }
             }
         }
@@ -53,66 +106,88 @@ internal static class FrameTracker
             bitmap.UnlockBits(data);
         }
 
-        var magentaDots = Clusters(magentas);
-        var cyanDots = Clusters(cyans);
-        if (magentaDots.Count < 2 || cyanDots.Count < 2)
-        {
-            return null;
-        }
-
         TrackedFrame? best = null;
         var bestArea = 0;
-        foreach (var topLeft in magentaDots)
+        foreach (var code in codes)
         {
-            foreach (var bottomRight in magentaDots)
+            Edge? bottom = null;
+            Edge? top = null;
+            foreach (var edge in gold)
             {
-                var width = bottomRight.X - topLeft.X;
-                var height = bottomRight.Y - topLeft.Y;
-                if (width < 280 || height < 160)
+                if (Math.Abs(edge.Right - code.Right) > 80 && edge.Right < code.Right)
                 {
                     continue;
                 }
 
-                var aspect = width / (float)height;
-                if (aspect < 1.55f || aspect > 2.05f)
+                if (edge.Y >= code.Y - 8 && edge.Y <= code.Y + 48)
                 {
-                    continue;
+                    if (bottom == null || edge.Y > bottom.Value.Y)
+                    {
+                        bottom = edge;
+                    }
                 }
-
-                var slop = Math.Max(18, width / 25);
-                if (!Near(cyanDots, new Point(bottomRight.X, topLeft.Y), slop))
-                {
-                    continue;
-                }
-
-                if (!Near(cyanDots, new Point(topLeft.X, bottomRight.Y), slop))
-                {
-                    continue;
-                }
-
-                var stage = new Rectangle(
-                    topLeft.X + (int)Math.Round(width * 0.012),
-                    topLeft.Y + (int)Math.Round(height * 0.08),
-                    Math.Max(80, (int)Math.Round(width * 0.976)),
-                    Math.Max(60, (int)Math.Round(height * 0.85)));
-                var area = stage.Width * stage.Height;
-                if (area <= bestArea)
-                {
-                    continue;
-                }
-
-                bestArea = area;
-                best = new TrackedFrame
-                {
-                    Stage = stage,
-                    VideoId = ReadId(bytes, stride, bitmap.Width, bitmap.Height, topLeft, width, height),
-                    Alpha = ReadAlpha(bytes, stride, bitmap.Width, bitmap.Height, topLeft, width, height),
-                };
             }
+
+            if (bottom == null)
+            {
+                continue;
+            }
+
+            foreach (var edge in gold)
+            {
+                if (edge.Y > code.Y - 120)
+                {
+                    continue;
+                }
+
+                if (Math.Abs(edge.Left - bottom.Value.Left) > 48 || Math.Abs(edge.Right - bottom.Value.Right) > 48)
+                {
+                    continue;
+                }
+
+                if (top == null || edge.Y < top.Value.Y)
+                {
+                    top = edge;
+                }
+            }
+
+            if (top == null)
+            {
+                continue;
+            }
+
+            var width = bottom.Value.Right - top.Value.Left;
+            var height = bottom.Value.Y - top.Value.Y;
+            if (width < 300 || height < 160)
+            {
+                continue;
+            }
+
+            var stage = new Rectangle(
+                top.Value.Left + (int)Math.Round(width * 0.012),
+                top.Value.Y + (int)Math.Round(height * 0.08),
+                Math.Max(80, (int)Math.Round(width * 0.976)),
+                Math.Max(60, (int)Math.Round(height * 0.85)));
+            var area = stage.Width * stage.Height;
+            if (area <= bestArea)
+            {
+                continue;
+            }
+
+            bestArea = area;
+            var origin = new Point(top.Value.Left, top.Value.Y);
+            best = new TrackedFrame
+            {
+                Stage = stage,
+                VideoId = ReadId(bytes, stride, bitmap.Width, bitmap.Height, origin, width, height),
+                Alpha = ReadAlpha(bytes, stride, bitmap.Width, bitmap.Height, origin, width, height),
+            };
         }
 
         return best;
     }
+
+    private readonly record struct Edge(int Left, int Y, int Right);
 
     private static string? ReadId(byte[] bytes, int stride, int width, int height, Point topLeft, int frameWidth, int frameHeight)
     {
@@ -193,71 +268,5 @@ internal static class FrameTracker
         }
 
         return count > 0 && (total / count) > 280;
-    }
-
-    private static List<Point> Clusters(List<Point> points)
-    {
-        var groups = new List<List<Point>>();
-        foreach (var point in points)
-        {
-            List<Point>? group = null;
-            foreach (var candidate in groups)
-            {
-                var anchor = candidate[0];
-                var dx = point.X - anchor.X;
-                var dy = point.Y - anchor.Y;
-                if ((dx * dx) + (dy * dy) <= 36 * 36)
-                {
-                    group = candidate;
-                    break;
-                }
-            }
-
-            if (group == null)
-            {
-                group = new List<Point>();
-                groups.Add(group);
-            }
-
-            group.Add(point);
-        }
-
-        var centers = new List<Point>();
-        foreach (var group in groups)
-        {
-            if (group.Count < 2)
-            {
-                continue;
-            }
-
-            var minX = group.Min(p => p.X);
-            var maxX = group.Max(p => p.X);
-            var minY = group.Min(p => p.Y);
-            var maxY = group.Max(p => p.Y);
-            if (maxX - minX > 64 || maxY - minY > 64)
-            {
-                continue;
-            }
-
-            centers.Add(new Point((int)group.Average(p => p.X), (int)group.Average(p => p.Y)));
-        }
-
-        return centers;
-    }
-
-    private static bool Near(List<Point> points, Point target, int slop)
-    {
-        var limit = slop * slop;
-        foreach (var point in points)
-        {
-            var dx = point.X - target.X;
-            var dy = point.Y - target.Y;
-            if ((dx * dx) + (dy * dy) <= limit)
-            {
-                return true;
-            }
-        }
-
-        return false;
     }
 }
