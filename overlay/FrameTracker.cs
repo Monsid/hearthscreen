@@ -56,30 +56,36 @@ internal static class FrameTracker
             return null;
         }
 
-        var rows = new Dictionary<int, List<int>>();
+        var rows = new Dictionary<int, List<Point>>();
         foreach (var point in reds)
         {
             var key = point.Y / 6;
-            if (!rows.TryGetValue(key, out var xs))
+            if (!rows.TryGetValue(key, out var points))
             {
-                xs = new List<int>();
-                rows[key] = xs;
+                points = new List<Point>();
+                rows[key] = points;
             }
 
-            xs.Add(point.X);
+            points.Add(point);
         }
 
         TrackedFrame? best = null;
         var bestScore = 0;
         foreach (var pair in rows)
         {
-            var ticks = RegularTicks(pair.Value);
+            var xs = new List<int>(pair.Value.Count);
+            foreach (var point in pair.Value)
+            {
+                xs.Add(point.X);
+            }
+
+            var ticks = RegularTicks(xs);
             if (ticks == null)
             {
                 continue;
             }
 
-            var y = (pair.Key * 6) + 2;
+            var y = TickRow(pair.Value, ticks[0], ticks[^1]);
             var bits = new int[TotalBits];
             for (var i = 0; i < TotalBits; i++)
             {
@@ -87,25 +93,14 @@ internal static class FrameTracker
                 bits[i] = Bright(bytes, stride, bitmap.Width, bitmap.Height, x, y) ? 1 : 0;
             }
 
-            var span = ticks[^1] - ticks[0];
-            var frameWidth = (int)Math.Round(span / 0.92);
-            var frameLeft = ticks[0] - (int)Math.Round(frameWidth * 0.04);
-            var top = FindTop(bytes, stride, bitmap.Width, frameLeft, frameLeft + frameWidth, y);
-            var height = top >= 0
-                ? (int)Math.Round((y - top) / 0.965)
-                : (int)Math.Round(frameWidth * 9.0 / 16.0);
-            if (top < 0)
-            {
-                top = Math.Max(0, y - (int)Math.Round(height * 0.965));
-            }
-
-            if (frameWidth < 280 || height < 160)
+            if (!TryMeasureFrame(bytes, stride, bitmap.Width, bitmap.Height, ticks, y, out var frameLeft, out var top, out var frameWidth, out var frameHeight))
             {
                 continue;
             }
 
-            var stage = FitVideo(frameLeft, top, frameWidth, height);
-            if (stage.Width < 160 || stage.Height < 90)
+            var stage = FitVideo(frameLeft, top, frameWidth, frameHeight);
+            stage = ClampInside(stage, frameLeft, top, frameWidth, frameHeight);
+            if (stage.Width < 80 || stage.Height < 48)
             {
                 continue;
             }
@@ -234,6 +229,175 @@ internal static class FrameTracker
         return new Rectangle(x, y, Math.Max(1, vidW), Math.Max(1, vidH));
     }
 
+    private static Rectangle ClampInside(Rectangle stage, int frameLeft, int frameTop, int frameWidth, int frameHeight)
+    {
+        var left = frameLeft + 2;
+        var top = frameTop + 2;
+        var right = frameLeft + frameWidth - 2;
+        var bottom = frameTop + frameHeight - 2;
+        var x = Math.Max(stage.X, left);
+        var y = Math.Max(stage.Y, top);
+        var farX = Math.Min(stage.Right, right);
+        var farY = Math.Min(stage.Bottom, bottom);
+        if (farX - x < 40 || farY - y < 24)
+        {
+            return new Rectangle(left, top, Math.Max(40, right - left), Math.Max(24, bottom - top));
+        }
+
+        var width = farX - x;
+        var height = farY - y;
+        var fitW = width;
+        var fitH = (int)Math.Round(fitW * 9.0 / 16.0);
+        if (fitH > height)
+        {
+            fitH = height;
+            fitW = (int)Math.Round(fitH * 16.0 / 9.0);
+        }
+
+        return new Rectangle(x + ((width - fitW) / 2), y + ((height - fitH) / 2), Math.Max(1, fitW), Math.Max(1, fitH));
+    }
+
+    private static int TickRow(List<Point> points, int left, int right)
+    {
+        var ys = new List<int>();
+        foreach (var point in points)
+        {
+            if (point.X >= left - 4 && point.X <= right + 4)
+            {
+                ys.Add(point.Y);
+            }
+        }
+
+        if (ys.Count == 0)
+        {
+            return points[0].Y;
+        }
+
+        ys.Sort();
+        return ys[ys.Count / 2];
+    }
+
+    private static bool TryMeasureFrame(byte[] bytes, int stride, int bitmapWidth, int bitmapHeight, int[] ticks, int tickY, out int frameLeft, out int frameTop, out int frameWidth, out int frameHeight)
+    {
+        frameLeft = 0;
+        frameTop = 0;
+        frameWidth = 0;
+        frameHeight = 0;
+        var span = ticks[^1] - ticks[0];
+        frameWidth = (int)Math.Round(span / 0.92);
+        frameLeft = ticks[0] - (int)Math.Round(frameWidth * 0.04);
+        if (frameWidth < 200)
+        {
+            return false;
+        }
+
+        var bottom = -1;
+        var seen = false;
+        for (var y = tickY + 2; y < Math.Min(bitmapHeight, tickY + 96); y++)
+        {
+            if (IsGoldLine(bytes, stride, bitmapWidth, y, frameLeft, frameLeft + frameWidth))
+            {
+                bottom = y;
+                seen = true;
+            }
+            else if (seen)
+            {
+                break;
+            }
+        }
+
+        if (bottom < 0)
+        {
+            return false;
+        }
+
+        var gap = bottom - tickY;
+        if (gap < 3)
+        {
+            return false;
+        }
+
+        var predictedTop = (int)Math.Round(bottom - (gap / 0.035));
+        var band = Math.Max(14, gap);
+        var matched = -1;
+        for (var y = Math.Max(0, predictedTop - band); y <= predictedTop + band && y < tickY - 20; y++)
+        {
+            if (!IsGoldLine(bytes, stride, bitmapWidth, y, frameLeft, frameLeft + frameWidth))
+            {
+                continue;
+            }
+
+            if (matched < 0 || Math.Abs(y - predictedTop) < Math.Abs(matched - predictedTop))
+            {
+                matched = y;
+            }
+        }
+
+        if (matched < 0)
+        {
+            frameTop = Math.Max(0, predictedTop);
+        }
+        else
+        {
+            var outer = matched;
+            for (var y = matched; y >= Math.Max(0, matched - 12); y--)
+            {
+                if (IsGoldLine(bytes, stride, bitmapWidth, y, frameLeft, frameLeft + frameWidth))
+                {
+                    outer = y;
+                }
+            }
+
+            frameTop = outer;
+        }
+
+        frameHeight = bottom - frameTop;
+        return frameHeight >= 120 && frameTop >= 0 && frameTop < tickY - 30;
+    }
+
+    private static bool IsGoldLine(byte[] bytes, int stride, int bitmapWidth, int y, int left, int right)
+    {
+        if (y < 0 || y * stride >= bytes.Length)
+        {
+            return false;
+        }
+
+        var start = Math.Max(0, left);
+        var end = Math.Min(bitmapWidth - 1, right);
+        if (end - start < 80)
+        {
+            return false;
+        }
+
+        var hits = 0;
+        var min = int.MaxValue;
+        var max = -1;
+        var row = y * stride;
+        for (var x = start; x <= end; x += 2)
+        {
+            var i = row + (x * 4);
+            var b = bytes[i];
+            var g = bytes[i + 1];
+            var r = bytes[i + 2];
+            if (r > 150 && g > 80 && b < 160 && r > g && r - b > 40)
+            {
+                hits++;
+                if (x < min)
+                {
+                    min = x;
+                }
+
+                if (x > max)
+                {
+                    max = x;
+                }
+            }
+        }
+
+        var span = end - start;
+        return hits > span / 18 && min - left < 28 && right - max < 28;
+    }
+
     private static string? DecodeId(int[] bits)
     {
         var any = false;
@@ -277,48 +441,6 @@ internal static class FrameTracker
         }
 
         return value is >= 25 and <= 100 ? value : 100;
-    }
-
-    private static int FindTop(byte[] bytes, int stride, int width, int left, int right, int above)
-    {
-        var found = -1;
-        for (var y = 0; y < above - 80; y += 2)
-        {
-            var hits = 0;
-            var min = int.MaxValue;
-            var max = -1;
-            var start = Math.Max(0, left - 8);
-            var end = Math.Min(width - 1, right + 8);
-            var row = y * stride;
-            for (var x = start; x <= end; x += 2)
-            {
-                var i = row + (x * 4);
-                var b = bytes[i];
-                var g = bytes[i + 1];
-                var r = bytes[i + 2];
-                if (r > 150 && g > 80 && b < 160 && r > g && r - b > 40)
-                {
-                    hits++;
-                    if (x < min)
-                    {
-                        min = x;
-                    }
-
-                    if (x > max)
-                    {
-                        max = x;
-                    }
-                }
-            }
-
-            if (hits > 12 && Math.Abs(min - left) < 36 && Math.Abs(max - right) < 36)
-            {
-                found = y;
-                break;
-            }
-        }
-
-        return found;
     }
 
     private static bool Bright(byte[] bytes, int stride, int width, int height, int x, int y)
