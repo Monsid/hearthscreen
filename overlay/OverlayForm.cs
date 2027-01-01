@@ -15,6 +15,7 @@ internal sealed class OverlayForm : Form
     private bool _covering;
     private Rectangle _lastRect;
     private string? _pendingId;
+    private string? _playingId;
     private string? _candidate;
     private int _candidateHits;
     private int _misses;
@@ -108,8 +109,9 @@ internal sealed class OverlayForm : Form
                 }
 
                 _playerReady = true;
-                if (_pendingId != null)
+                if (_pendingId != null && _playingId != _pendingId)
                 {
+                    _playingId = _pendingId;
                     _video.CoreWebView2.ExecuteScriptAsync("play('" + _pendingId + "')");
                 }
             };
@@ -161,9 +163,17 @@ internal sealed class OverlayForm : Form
         if (tracked == null)
         {
             _misses++;
-            if (_misses > 8)
+            if (string.IsNullOrEmpty(_playingId))
             {
-                Park();
+                if (_misses > 8)
+                {
+                    Park();
+                }
+            }
+            else if (_misses == 6 && _covering && _lastRect.Height > 140)
+            {
+                var cut = Math.Max(48, _lastRect.Height / 5);
+                RaiseOverWow(_lastRect.X, _lastRect.Y, _lastRect.Width, Math.Max(120, _lastRect.Height - cut));
             }
 
             return;
@@ -237,10 +247,17 @@ internal sealed class OverlayForm : Form
         if (!_playerReady || !source.StartsWith("https://hearthscreen.app/", StringComparison.Ordinal))
         {
             _playerReady = false;
+            _playingId = null;
             _video.CoreWebView2.Navigate("https://hearthscreen.app/player.html");
             return;
         }
 
+        if (_playingId == _pendingId)
+        {
+            return;
+        }
+
+        _playingId = _pendingId;
         _video.CoreWebView2.ExecuteScriptAsync("play('" + _pendingId + "')");
     }
 
@@ -320,6 +337,8 @@ internal sealed class OverlayForm : Form
           referrerpolicy="strict-origin-when-cross-origin"></iframe>
         <script>
         function play(id) {
+          if (window.__hsPlaying === id) return;
+          window.__hsPlaying = id;
           var frame = document.getElementById('player');
           frame.src = 'https://www.youtube.com/embed/' + id + '?autoplay=1&rel=0&modestbranding=1&origin=https%3A%2F%2Fhearthscreen.app';
         }
