@@ -19,6 +19,33 @@ local stageText
 local cells = {}
 local seps = {}
 local built = false
+local locked = true
+local lockText
+local lockBg
+local sensor
+
+local function SetLocked(value)
+  locked = value and true or false
+  if HS.DB then
+    HS.DB().locked = locked
+  end
+  if frame then
+    frame:SetResizable(not locked)
+  end
+  if sensor then
+    if locked then
+      sensor:Hide()
+    else
+      sensor:Show()
+    end
+  end
+  if lockBg then
+    lockBg:SetColorTexture(locked and 0.28 or 0.55, locked and 0.18 or 0.38, locked and 0.06 or 0.1, 1)
+  end
+  if lockText then
+    lockText:SetText(locked and "Lock" or "Open")
+  end
+end
 
 local function RememberPoint()
   local point, _, rel, x, y = frame:GetPoint(1)
@@ -219,9 +246,10 @@ local function Build()
       grip:SetWidth(thickness)
     end
     grip:SetScript("OnMouseDown", function(_, button)
-      if button == "LeftButton" then
-        frame:StartSizing(direction)
+      if locked or button ~= "LeftButton" then
+        return
       end
+      frame:StartSizing(direction)
     end)
     grip:SetScript("OnMouseUp", function()
       frame:StopMovingOrSizing()
@@ -238,9 +266,10 @@ local function Build()
     grip:SetSize(18, 18)
     grip:SetPoint(point, frame, point, 0, 0)
     grip:SetScript("OnMouseDown", function(_, button)
-      if button == "LeftButton" then
-        frame:StartSizing(direction)
+      if locked or button ~= "LeftButton" then
+        return
       end
+      frame:StartSizing(direction)
     end)
     grip:SetScript("OnMouseUp", function()
       frame:StopMovingOrSizing()
@@ -254,9 +283,12 @@ local function Build()
 
   titleBar = CreateFrame("Button", nil, frame)
   titleBar:SetPoint("TOPLEFT", 8, -2)
-  titleBar:SetPoint("TOPRIGHT", -28, -2)
+  titleBar:SetPoint("TOPRIGHT", -112, -2)
   titleBar:RegisterForDrag("LeftButton")
   titleBar:SetScript("OnDragStart", function()
+    if locked then
+      return
+    end
     frame:StartMoving()
   end)
   titleBar:SetScript("OnDragStop", function()
@@ -301,6 +333,45 @@ local function Build()
     frame:Hide()
   end)
   close:SetFrameLevel(frame:GetFrameLevel() + 30)
+
+  local lock = CreateFrame("Button", nil, frame)
+  lock:SetSize(48, 22)
+  lock:SetPoint("TOPRIGHT", close, "TOPLEFT", -4, 0)
+  lockBg = lock:CreateTexture(nil, "BACKGROUND")
+  lockBg:SetAllPoints()
+  lockBg:SetColorTexture(0.28, 0.18, 0.06, 1)
+  if lockBg.SetIgnoreParentAlpha then
+    lockBg:SetIgnoreParentAlpha(true)
+  end
+  lockText = lock:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+  lockText:SetPoint("CENTER")
+  lockText:SetText("Lock")
+  lock:SetScript("OnClick", function()
+    SetLocked(not locked)
+  end)
+  lock:SetFrameLevel(frame:GetFrameLevel() + 30)
+  sensor = frame:CreateTexture(nil, "OVERLAY", nil, 7)
+  sensor:SetSize(16, 16)
+  sensor:SetPoint("RIGHT", lock, "LEFT", -3, 0)
+  sensor:SetColorTexture(1, 0, 1, 1)
+  if sensor.SetIgnoreParentAlpha then
+    sensor:SetIgnoreParentAlpha(true)
+  end
+  sensor:Hide()
+
+  local watcher = CreateFrame("Frame")
+  local wasDown = false
+  watcher:SetScript("OnUpdate", function()
+    if not frame:IsShown() then
+      wasDown = false
+      return
+    end
+    local down = IsMouseButtonDown("LeftButton") or IsMouseButtonDown("RightButton")
+    if down and not wasDown and not locked and not frame:IsMouseOver() then
+      SetLocked(true)
+    end
+    wasDown = down
+  end)
 
   stage = frame:CreateTexture(nil, "ARTWORK")
   stage:SetColorTexture(0.02, 0.02, 0.02, 1)
@@ -368,6 +439,7 @@ local function Build()
     saved = 100
   end
   fade:SetValue(saved)
+  SetLocked(HS.DB().locked ~= false)
 
   local point = HS.DB().playerPoint
   if type(point) == "table" and type(point[1]) == "string" and type(point[2]) == "string" then

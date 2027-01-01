@@ -462,4 +462,44 @@ internal static class FrameTracker
 
         return count > 0 && (total / count) > 280;
     }
+
+    public static bool IsEditing(Bitmap bitmap)
+    {
+        var data = bitmap.LockBits(new Rectangle(0, 0, bitmap.Width, bitmap.Height), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+        try
+        {
+            var stride = data.Stride;
+            var bytes = new byte[stride * bitmap.Height];
+            Marshal.Copy(data.Scan0, bytes, 0, bytes.Length);
+            var buckets = new Dictionary<int, int>();
+            for (var y = 0; y < bitmap.Height; y += 2)
+            {
+                var row = y * stride;
+                for (var x = 0; x < bitmap.Width; x += 2)
+                {
+                    var i = row + (x * 4);
+                    var b = bytes[i];
+                    var g = bytes[i + 1];
+                    var r = bytes[i + 2];
+                    if (r > 210 && g < 40 && b > 210)
+                    {
+                        var key = ((y / 24) << 16) | (x / 24);
+                        buckets.TryGetValue(key, out var count);
+                        count++;
+                        buckets[key] = count;
+                        if (count >= 8)
+                        {
+                            return true;
+                        }
+                    }
+                }
+            }
+        }
+        finally
+        {
+            bitmap.UnlockBits(data);
+        }
+
+        return false;
+    }
 }

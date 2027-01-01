@@ -21,6 +21,9 @@ internal sealed class OverlayForm : Form
     private int _misses;
     private bool _playerReady;
     private bool _webReady;
+    private bool _anchored;
+    private Rectangle _anchor;
+    private WowWindow.Rect _anchorWow;
     private int _alphaPct = -1;
 
     public OverlayForm(string initialLink)
@@ -150,10 +153,42 @@ internal sealed class OverlayForm : Form
             return;
         }
 
+        if (!Grab(rect))
+        {
+            return;
+        }
+
+        var editing = FrameTracker.IsEditing(_capture!);
+        if (_anchored && !editing)
+        {
+            var dx = rect.Left - _anchorWow.Left;
+            var dy = rect.Top - _anchorWow.Top;
+            var x = _anchor.X + dx;
+            var y = _anchor.Y + dy;
+            RaiseOverWow(x, y, _anchor.Width, _anchor.Height);
+            _anchor = new Rectangle(x, y, _anchor.Width, _anchor.Height);
+            _anchorWow = rect;
+            _misses = 0;
+            try
+            {
+                var held = FrameTracker.Find(_capture!);
+                if (!string.IsNullOrEmpty(held?.VideoId) && NearAnchor(rect, held))
+                {
+                    Accept(held.VideoId);
+                }
+            }
+            catch
+            {
+                return;
+            }
+
+            return;
+        }
+
         TrackedFrame? tracked;
         try
         {
-            tracked = Capture(rect);
+            tracked = FrameTracker.Find(_capture!);
         }
         catch
         {
@@ -180,7 +215,12 @@ internal sealed class OverlayForm : Form
         }
 
         _misses = 0;
-        RaiseOverWow(rect.Left + tracked.Stage.X, rect.Top + tracked.Stage.Y, tracked.Stage.Width, tracked.Stage.Height);
+        var screenX = rect.Left + tracked.Stage.X;
+        var screenY = rect.Top + tracked.Stage.Y;
+        RaiseOverWow(screenX, screenY, tracked.Stage.Width, tracked.Stage.Height);
+        _anchored = true;
+        _anchor = new Rectangle(screenX, screenY, tracked.Stage.Width, tracked.Stage.Height);
+        _anchorWow = rect;
         ApplyAlpha(tracked.Alpha);
         if (!string.IsNullOrEmpty(tracked.VideoId))
         {
@@ -188,13 +228,13 @@ internal sealed class OverlayForm : Form
         }
     }
 
-    private TrackedFrame? Capture(WowWindow.Rect wow)
+    private bool Grab(WowWindow.Rect wow)
     {
         var width = wow.Right - wow.Left;
         var height = wow.Bottom - wow.Top;
         if (width < 80 || height < 80 || width > 8000 || height > 8000)
         {
-            return null;
+            return false;
         }
 
         if (_capture == null || _capture.Width != width || _capture.Height != height)
@@ -208,7 +248,17 @@ internal sealed class OverlayForm : Form
             graphics.CopyFromScreen(wow.Left, wow.Top, 0, 0, new Size(width, height), CopyPixelOperation.SourceCopy);
         }
 
-        return FrameTracker.Find(_capture);
+        return true;
+    }
+
+    private bool NearAnchor(WowWindow.Rect wow, TrackedFrame tracked)
+    {
+        var x = wow.Left + tracked.Stage.X;
+        var y = wow.Top + tracked.Stage.Y;
+        return Math.Abs(x - _anchor.X) < 40
+            && Math.Abs(y - _anchor.Y) < 40
+            && Math.Abs(tracked.Stage.Width - _anchor.Width) < 48
+            && Math.Abs(tracked.Stage.Height - _anchor.Height) < 48;
     }
 
     private void Accept(string id)
