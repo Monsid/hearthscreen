@@ -1,8 +1,6 @@
 # Hearthscreen
 
-The video plays in a Windows app, not in the addon. `overlay/` is that app. It attaches to **Wow.exe** only: while Warcraft is the window in front, the video sits on top of it. Alt-tab to anything else and the video hides. It does not stay on top of other programs.
-
-Build and run it from [overlay/README.md](overlay/README.md). Paste the YouTube link into its bar and press Enter.
+The video plays in `overlay\Hearthscreen.exe`. No SDK. In PowerShell, from the `overlay` folder: `.\Hearthscreen.exe`. It sits on Warcraft only while that window is in front, and hides when you alt-tab. Paste the YouTube link into its bar and press Enter.
 
 The addon (`/hs`) is still the in-game list. The game itself cannot draw the stream.
 
