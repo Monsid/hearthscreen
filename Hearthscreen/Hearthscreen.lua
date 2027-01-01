@@ -1,45 +1,29 @@
---[[ Slash commands and load. The list, queue, and player call each other. ]]
+--[[ /hs, /hearthscreen, and /halfscreen open the half-screen embed. ]]
 
 local HS = Hearthscreen
 
-function Hearthscreen_Toggle()
-  HS.List.Toggle()
-end
-
 function Hearthscreen_OnCompartmentClick()
-  HS.List.Toggle()
+  HS.Player.Toggle()
 end
 
 local function HandleSlash(msg)
   msg = HS.Trim(msg or "")
   local command = msg:lower()
   if command == "" or command == "show" or command == "toggle" then
-    HS.List.Toggle()
+    HS.Player.Toggle()
     return
   end
-  if command == "clear" then
-    HS.Queue.Clear()
+  if command == "hide" then
+    HS.Player.Hide()
     return
   end
-  if command == "next" then
-    HS.Queue.Step(1)
-    return
-  end
-  if command == "prev" then
-    HS.Queue.Step(-1)
-    return
-  end
-  if command == "help" then
-    HS.Say("/hs opens the list. Click a title to open the player over the game. Drag its bar. /hs next, /hs prev, /hs clear.")
-    return
-  end
-  HS.List.Show()
-  HS.Queue.Add(msg)
+  HS.Player.Show()
+  HS.Player.SetLink(msg)
 end
 
 SLASH_HEARTHSCREEN1 = "/hs"
 SLASH_HEARTHSCREEN2 = "/hearthscreen"
-SLASH_HEARTHSCREEN3 = "/yt"
+SLASH_HEARTHSCREEN3 = "/halfscreen"
 SlashCmdList.HEARTHSCREEN = HandleSlash
 
 local events = CreateFrame("Frame")
@@ -51,6 +35,6 @@ events:SetScript("OnEvent", function(_, _, name)
   HS.DB()
   if not HearthscreenDB.welcomed then
     HearthscreenDB.welcomed = true
-    HS.Say("type /hs. Click a title and the player opens on top. Drag the bar to move it.")
+    HS.Say("/hs opens the screen. /hs and a YouTube link plays it there.")
   end
 end)

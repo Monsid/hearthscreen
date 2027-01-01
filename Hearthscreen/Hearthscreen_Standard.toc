@@ -1,15 +1,13 @@
 ## Interface: 120107
 ## Title: |cffE0B15AHearthscreen|r
-## Notes: List and a draggable player window that opens over the game.
+## Notes: Half-screen embed. The video plays in Hearthscreen.exe over this window.
 ## Author: Monsid
-## Version: 1.1.0
+## Version: 2.0.0
 ## SavedVariables: HearthscreenDB
 ## Category: Other
 ## IconTexture: Interface\Icons\Spell_Fire_Fire
 ## AddonCompartmentFunc: Hearthscreen_OnCompartmentClick
 
 Core.lua
-Queue.lua
 Player.lua
-List.lua
 Hearthscreen.lua

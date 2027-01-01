@@ -1,23 +1,31 @@
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
+using System.Text;
 
 namespace Hearthscreen;
 
+internal sealed class TrackedFrame
+{
+    public Rectangle Stage { get; init; }
+    public string? VideoId { get; init; }
+}
+
 internal static class FrameTracker
 {
-    private const float DesignWidth = 480f;
-    private const float DesignHeight = 320f;
+    private const string Alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-";
 
-    public static Rectangle? FindStage(Bitmap bitmap)
+    public static TrackedFrame? Find(Bitmap bitmap)
     {
         var magentas = new List<Point>();
         var cyans = new List<Point>();
         var data = bitmap.LockBits(new Rectangle(0, 0, bitmap.Width, bitmap.Height), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+        byte[] bytes;
+        int stride;
         try
         {
-            var stride = data.Stride;
-            var bytes = new byte[stride * bitmap.Height];
+            stride = data.Stride;
+            bytes = new byte[stride * bitmap.Height];
             Marshal.Copy(data.Scan0, bytes, 0, bytes.Length);
             for (var y = 0; y < bitmap.Height; y += 2)
             {
@@ -51,7 +59,7 @@ internal static class FrameTracker
             return null;
         }
 
-        Rectangle? best = null;
+        TrackedFrame? best = null;
         var bestArea = 0;
         foreach (var topLeft in magentaDots)
         {
@@ -59,13 +67,13 @@ internal static class FrameTracker
             {
                 var width = bottomRight.X - topLeft.X;
                 var height = bottomRight.Y - topLeft.Y;
-                if (width < 140 || height < 90)
+                if (width < 280 || height < 160)
                 {
                     continue;
                 }
 
                 var aspect = width / (float)height;
-                if (aspect < 1.25f || aspect > 1.8f)
+                if (aspect < 1.55f || aspect > 2.05f)
                 {
                     continue;
                 }
@@ -81,23 +89,94 @@ internal static class FrameTracker
                     continue;
                 }
 
-                var scaleX = width / DesignWidth;
-                var scaleY = height / DesignHeight;
                 var stage = new Rectangle(
-                    topLeft.X + (int)Math.Round(10f * scaleX),
-                    topLeft.Y + (int)Math.Round(38f * scaleY),
-                    Math.Max(80, (int)Math.Round(460f * scaleX)),
-                    Math.Max(60, (int)Math.Round(218f * scaleY)));
+                    topLeft.X + (int)Math.Round(width * 0.012),
+                    topLeft.Y + (int)Math.Round(height * 0.08),
+                    Math.Max(80, (int)Math.Round(width * 0.976)),
+                    Math.Max(60, (int)Math.Round(height * 0.85)));
                 var area = stage.Width * stage.Height;
-                if (area > bestArea)
+                if (area <= bestArea)
                 {
-                    bestArea = area;
-                    best = stage;
+                    continue;
                 }
+
+                bestArea = area;
+                best = new TrackedFrame
+                {
+                    Stage = stage,
+                    VideoId = ReadId(bytes, stride, bitmap.Width, bitmap.Height, topLeft, width, height),
+                };
             }
         }
 
         return best;
+    }
+
+    private static string? ReadId(byte[] bytes, int stride, int width, int height, Point topLeft, int frameWidth, int frameHeight)
+    {
+        var bits = new int[66];
+        var any = false;
+        for (var i = 0; i < 66; i++)
+        {
+            var fx = 0.05 + ((i + 0.5) * 0.90 / 66.0);
+            var x = topLeft.X + (int)Math.Round(frameWidth * fx);
+            var y = topLeft.Y + (int)Math.Round(frameHeight * 0.965);
+            var on = Bright(bytes, stride, width, height, x, y);
+            bits[i] = on ? 1 : 0;
+            if (on)
+            {
+                any = true;
+            }
+        }
+
+        if (!any)
+        {
+            return null;
+        }
+
+        var id = new StringBuilder(11);
+        for (var c = 0; c < 11; c++)
+        {
+            var value = 0;
+            for (var b = 0; b < 6; b++)
+            {
+                value = (value << 1) | bits[(c * 6) + b];
+            }
+
+            if (value < 0 || value >= Alphabet.Length)
+            {
+                return null;
+            }
+
+            id.Append(Alphabet[value]);
+        }
+
+        var text = id.ToString();
+        return text == "AAAAAAAAAAA" ? null : text;
+    }
+
+    private static bool Bright(byte[] bytes, int stride, int width, int height, int x, int y)
+    {
+        var total = 0;
+        var count = 0;
+        for (var dy = -1; dy <= 1; dy++)
+        {
+            for (var dx = -1; dx <= 1; dx++)
+            {
+                var px = x + dx;
+                var py = y + dy;
+                if (px < 0 || py < 0 || px >= width || py >= height)
+                {
+                    continue;
+                }
+
+                var i = (py * stride) + (px * 4);
+                total += bytes[i] + bytes[i + 1] + bytes[i + 2];
+                count++;
+            }
+        }
+
+        return count > 0 && (total / count) > 280;
     }
 
     private static List<Point> Clusters(List<Point> points)

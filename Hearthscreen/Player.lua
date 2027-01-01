@@ -1,15 +1,20 @@
---[[
-  Player window. Opened by the queue.
-  Sits above the game, takes keyboard focus, and drags by the title bar.
-]]
+--[[ Half-screen embed. The Windows app covers the black area and reads the link from the bottom strip. ]]
 
 local HS = Hearthscreen
 HS.Player = HS.Player or {}
 
+local TITLE = 0.08
+local CODE = 0.07
+local BITS = 66
+local ALPH = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-"
+
 local frame
+local titleBar
 local titleText
+local input
+local stage
 local stageText
-local urlBox
+local cells = {}
 local built = false
 
 local function RememberPoint()
@@ -19,29 +24,72 @@ local function RememberPoint()
   end
 end
 
-local function Apply(entry)
-  if not built then
-    return
+local function Paint(id)
+  local bits = {}
+  local ok = type(id) == "string" and #id == 11
+  if ok then
+    for c = 1, 11 do
+      local n = string.find(ALPH, id:sub(c, c), 1, true)
+      if not n then
+        ok = false
+        break
+      end
+      n = n - 1
+      for b = 5, 0, -1 do
+        bits[#bits + 1] = math.floor(n / (2 ^ b)) % 2
+      end
+    end
   end
-  if not entry then
-    titleText:SetText("Hearthscreen")
-    stageText:SetText("Pick a title from the list.")
-    urlBox:SetText("")
-    return
+  if not ok or #bits ~= BITS then
+    bits = {}
+    for i = 1, BITS do
+      bits[i] = 0
+    end
   end
-  local title = entry.title or entry.id
-  titleText:SetText(title)
-  stageText:SetText(title)
-  urlBox:SetText(HS.WatchUrl(entry))
+  for i = 1, BITS do
+    local v = bits[i] == 1 and 1 or 0
+    cells[i]:SetColorTexture(v, v, v, 1)
+  end
 end
 
-local function FocusUrl()
-  if not frame or not frame:IsShown() or not urlBox then
+local function Layout()
+  local w, h = frame:GetSize()
+  if not w or w < 50 then
     return
   end
-  frame:Raise()
-  urlBox:SetFocus()
-  urlBox:HighlightText()
+  titleBar:SetHeight(h * TITLE)
+  stage:ClearAllPoints()
+  stage:SetPoint("TOPLEFT", frame, "TOPLEFT", w * 0.012, -(h * TITLE))
+  stage:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -(w * 0.012), h * CODE)
+  stageText:ClearAllPoints()
+  stageText:SetPoint("TOPLEFT", stage, "TOPLEFT", 16, -16)
+  stageText:SetPoint("BOTTOMRIGHT", stage, "BOTTOMRIGHT", -16, 16)
+
+  local x0 = w * 0.05
+  local cell = (w * 0.90) / BITS
+  local band = h * CODE
+  for i = 1, BITS do
+    cells[i]:ClearAllPoints()
+    cells[i]:SetSize(math.max(2, cell - 1), math.max(4, band - 2))
+    cells[i]:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", x0 + ((i - 1) * cell), 1)
+  end
+end
+
+local function ApplySize()
+  local w = math.floor(UIParent:GetWidth() * 0.5)
+  if w < 640 then
+    w = 640
+  end
+  local h = math.floor(w * 9 / 16)
+  frame:SetSize(w, h)
+  Layout()
+end
+
+local function Corner(point, r, g, b)
+  local marker = frame:CreateTexture(nil, "OVERLAY", nil, 7)
+  marker:SetSize(10, 10)
+  marker:SetColorTexture(r, g, b, 1)
+  marker:SetPoint("CENTER", frame, point, 0, 0)
 end
 
 local function Build()
@@ -50,8 +98,7 @@ local function Build()
   end
   built = true
 
-  frame = CreateFrame("Frame", "HearthscreenPlayer", UIParent)
-  frame:SetSize(480, 320)
+  frame = CreateFrame("Frame", "HearthscreenFrame", UIParent)
   frame:SetFrameStrata("DIALOG")
   frame:SetToplevel(true)
   frame:SetClampedToScreen(true)
@@ -61,7 +108,7 @@ local function Build()
 
   local bg = frame:CreateTexture(nil, "BACKGROUND")
   bg:SetAllPoints()
-  bg:SetColorTexture(0.08, 0.05, 0.03, 0.96)
+  bg:SetColorTexture(0.05, 0.04, 0.03, 0.96)
 
   local function Edge(point1, point2, horizontal)
     local tex = frame:CreateTexture(nil, "BORDER")
@@ -79,43 +126,51 @@ local function Build()
   Edge("TOPLEFT", "BOTTOMLEFT", false)
   Edge("TOPRIGHT", "BOTTOMRIGHT", false)
 
-  -- Corner marks the Windows app uses to find this frame. The video covers the black
-  -- area only, so these stay visible while you drag.
-  local function Corner(point, r, g, b)
-    local marker = frame:CreateTexture(nil, "OVERLAY", nil, 7)
-    marker:SetSize(8, 8)
-    marker:SetColorTexture(r, g, b, 1)
-    marker:SetPoint("CENTER", frame, point, 0, 0)
-  end
   Corner("TOPLEFT", 1, 0, 1)
   Corner("BOTTOMRIGHT", 1, 0, 1)
   Corner("TOPRIGHT", 0, 1, 1)
   Corner("BOTTOMLEFT", 0, 1, 1)
 
-  local drag = CreateFrame("Button", nil, frame)
-  drag:SetPoint("TOPLEFT", 2, -2)
-  drag:SetPoint("TOPRIGHT", -28, -2)
-  drag:SetHeight(28)
-  drag:RegisterForDrag("LeftButton")
-  drag:SetScript("OnDragStart", function()
+  titleBar = CreateFrame("Button", nil, frame)
+  titleBar:SetPoint("TOPLEFT", 8, -2)
+  titleBar:SetPoint("TOPRIGHT", -28, -2)
+  titleBar:RegisterForDrag("LeftButton")
+  titleBar:SetScript("OnDragStart", function()
     frame:StartMoving()
   end)
-  drag:SetScript("OnDragStop", function()
+  titleBar:SetScript("OnDragStop", function()
     frame:StopMovingOrSizing()
     RememberPoint()
   end)
-  drag:SetScript("OnClick", FocusUrl)
 
-  titleText = drag:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-  titleText:SetPoint("LEFT", 10, 0)
-  titleText:SetPoint("RIGHT", -4, 0)
-  titleText:SetJustifyH("LEFT")
-  titleText:SetWordWrap(false)
+  titleText = titleBar:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+  titleText:SetPoint("LEFT", 8, 0)
   titleText:SetText("Hearthscreen")
+
+  input = CreateFrame("EditBox", nil, titleBar)
+  input:SetPoint("LEFT", titleText, "RIGHT", 12, 0)
+  input:SetPoint("RIGHT", -8, 0)
+  input:SetHeight(18)
+  input:SetAutoFocus(false)
+  input:SetFontObject(ChatFontNormal)
+  input:SetTextInsets(6, 6, 0, 0)
+  input:SetMaxLetters(200)
+  local inputBg = input:CreateTexture(nil, "BACKGROUND")
+  inputBg:SetAllPoints()
+  inputBg:SetColorTexture(0, 0, 0, 0.45)
+  input:SetScript("OnEnterPressed", function(self)
+    HS.Player.SetLink(self:GetText())
+    self:SetText("")
+    self:ClearFocus()
+  end)
+  input:SetScript("OnEscapePressed", function(self)
+    self:ClearFocus()
+    frame:Hide()
+  end)
 
   local close = CreateFrame("Button", nil, frame)
   close:SetSize(22, 22)
-  close:SetPoint("TOPRIGHT", -4, -5)
+  close:SetPoint("TOPRIGHT", -6, -6)
   local closeText = close:CreateFontString(nil, "OVERLAY", "GameFontNormal")
   closeText:SetPoint("CENTER")
   closeText:SetText("x")
@@ -123,113 +178,76 @@ local function Build()
     frame:Hide()
   end)
 
-  local stage = frame:CreateTexture(nil, "ARTWORK")
-  stage:SetPoint("TOPLEFT", 10, -38)
-  stage:SetPoint("BOTTOMRIGHT", -10, 64)
+  stage = frame:CreateTexture(nil, "ARTWORK")
   stage:SetColorTexture(0.02, 0.02, 0.02, 1)
-
   stageText = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-  stageText:SetPoint("TOPLEFT", stage, "TOPLEFT", 16, -16)
-  stageText:SetPoint("BOTTOMRIGHT", stage, "BOTTOMRIGHT", -16, 16)
   stageText:SetJustifyH("CENTER")
   stageText:SetJustifyV("MIDDLE")
-  stageText:SetText("Pick a title from the list.")
+  stageText:SetText("Paste a link above, or /hs and a link.")
 
-  local function MakeButton(text, width)
-    local button = CreateFrame("Button", nil, frame)
-    button:SetSize(width, 22)
-    local buttonBg = button:CreateTexture(nil, "BACKGROUND")
-    buttonBg:SetAllPoints()
-    buttonBg:SetColorTexture(0.22, 0.14, 0.06, 1)
-    local label = button:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    label:SetPoint("CENTER")
-    label:SetText(text)
-    button:SetScript("OnEnter", function()
-      buttonBg:SetColorTexture(0.45, 0.3, 0.1, 1)
-    end)
-    button:SetScript("OnLeave", function()
-      buttonBg:SetColorTexture(0.22, 0.14, 0.06, 1)
-    end)
-    return button
+  for i = 1, BITS do
+    local cell = frame:CreateTexture(nil, "OVERLAY", nil, 3)
+    cell:SetColorTexture(0, 0, 0, 1)
+    cells[i] = cell
   end
 
-  local prev = MakeButton("Prev", 64)
-  prev:SetPoint("BOTTOMLEFT", 10, 34)
-  prev:SetScript("OnClick", function()
-    HS.Queue.Step(-1)
-  end)
-
-  local nextBtn = MakeButton("Next", 64)
-  nextBtn:SetPoint("LEFT", prev, "RIGHT", 6, 0)
-  nextBtn:SetScript("OnClick", function()
-    HS.Queue.Step(1)
-  end)
-
-  urlBox = CreateFrame("EditBox", nil, frame)
-  urlBox:SetPoint("BOTTOMLEFT", 10, 8)
-  urlBox:SetPoint("BOTTOMRIGHT", -10, 8)
-  urlBox:SetHeight(22)
-  urlBox:SetAutoFocus(false)
-  urlBox:SetFontObject(ChatFontNormal)
-  urlBox:SetTextInsets(6, 6, 0, 0)
-  local urlBg = urlBox:CreateTexture(nil, "BACKGROUND")
-  urlBg:SetAllPoints()
-  urlBg:SetColorTexture(0, 0, 0, 0.55)
-  urlBox:SetScript("OnEscapePressed", function(self)
-    self:ClearFocus()
-    frame:Hide()
-  end)
-  urlBox:SetScript("OnEditFocusGained", function(self)
-    self:HighlightText()
-  end)
-  urlBox:SetScript("OnEnterPressed", function(self)
-    self:HighlightText()
-  end)
-
-  frame:SetScript("OnShow", function(self)
-    self:Raise()
-  end)
-  frame:SetScript("OnMouseDown", FocusUrl)
+  ApplySize()
+  Paint(HS.DB().video)
 
   local point = HS.DB().playerPoint
   if type(point) == "table" and type(point[1]) == "string" and type(point[2]) == "string" then
-    frame:ClearAllPoints()
     frame:SetPoint(point[1], UIParent, point[2], point[3] or 0, point[4] or 0)
   else
-    frame:SetPoint("CENTER", UIParent, "CENTER", 0, 40)
+    frame:SetPoint("RIGHT", UIParent, "RIGHT", -12, 0)
   end
 
   local listed = false
   for _, specialName in ipairs(UISpecialFrames) do
-    if specialName == "HearthscreenPlayer" then
+    if specialName == "HearthscreenFrame" then
       listed = true
       break
     end
   end
   if not listed then
-    table.insert(UISpecialFrames, "HearthscreenPlayer")
+    table.insert(UISpecialFrames, "HearthscreenFrame")
   end
 end
 
-function HS.Player.Open(entry)
+function HS.Player.SetLink(text)
   Build()
-  Apply(entry)
+  local _, id = HS.ParseLink(text or "")
+  if not id then
+    HS.Say("paste a YouTube link.")
+    return
+  end
+  HS.DB().video = id
+  Paint(id)
+  stageText:SetText("")
   frame:Show()
-  frame:Raise()
-  C_Timer.After(0, FocusUrl)
 end
 
-function HS.Player.Close()
+function HS.Player.Show()
+  Build()
+  ApplySize()
+  Paint(HS.DB().video)
+  if HS.DB().video then
+    stageText:SetText("")
+  end
+  frame:Show()
+  frame:Raise()
+end
+
+function HS.Player.Hide()
   if frame then
     frame:Hide()
   end
 end
 
-function HS.Player.Toggle(entry)
+function HS.Player.Toggle()
   Build()
   if frame:IsShown() then
     frame:Hide()
-    return
+  else
+    HS.Player.Show()
   end
-  HS.Player.Open(entry)
 end

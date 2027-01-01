@@ -1,169 +1,52 @@
-using System.Text.RegularExpressions;
+using System.Drawing;
 using Microsoft.Web.WebView2.WinForms;
 
 namespace Hearthscreen;
 
 internal sealed class OverlayForm : Form
 {
-    private const int MinWidth = 360;
-    private const int MinHeight = 240;
-
     private readonly WebView2 _video = new() { Dock = DockStyle.Fill };
-    private readonly TextBox _link = new();
-    private readonly Label _status = new();
-    private readonly System.Windows.Forms.Timer _follow = new() { Interval = 80 };
+    private readonly System.Windows.Forms.Timer _follow = new() { Interval = 120 };
 
+    private Bitmap? _capture;
     private IntPtr _wow;
     private uint _wowPid;
-    private Point _offset = new(80, 48);
-    private bool _dragging;
-    private Point _dragGrab;
-    private bool _resizing;
-    private Size _resizeGrab;
-    private Point _resizeStart;
-    private string? _pendingId;
-    private bool _playerReady;
-    private bool _webReady;
-    private bool _placed;
     private bool _allowShow;
     private bool _covering;
-    private Bitmap? _capture;
     private Rectangle _lastRect;
-    private bool _tracking;
+    private string? _pendingId;
+    private string? _candidate;
+    private int _candidateHits;
+    private bool _playerReady;
+    private bool _webReady;
 
     public OverlayForm(string initialLink)
     {
         Text = "Hearthscreen";
         FormBorderStyle = FormBorderStyle.None;
-        ShowInTaskbar = true;
+        ShowInTaskbar = false;
         StartPosition = FormStartPosition.Manual;
-        ClientSize = new Size(520, 340);
-        BackColor = Color.FromArgb(199, 148, 71);
-        Padding = new Padding(2);
-        MinimumSize = new Size(100, 70);
+        BackColor = Color.Black;
+        AutoScaleMode = AutoScaleMode.None;
+        ClientSize = new Size(640, 360);
+        Controls.Add(_video);
 
-        var title = new Panel
+        var id = ParseId(initialLink);
+        if (id != null)
         {
-            Dock = DockStyle.Top,
-            Height = 32,
-            BackColor = Color.FromArgb(28, 18, 12),
-        };
-        title.MouseDown += TitleMouseDown;
-        title.MouseMove += TitleMouseMove;
-        title.MouseUp += (_, _) => _dragging = false;
-
-        var word = new Label
-        {
-            Text = "Hearthscreen",
-            ForeColor = Color.FromArgb(224, 177, 90),
-            BackColor = Color.FromArgb(28, 18, 12),
-            AutoSize = true,
-            Location = new Point(8, 8),
-        };
-        word.MouseDown += TitleMouseDown;
-        word.MouseMove += TitleMouseMove;
-        word.MouseUp += (_, _) => _dragging = false;
-
-        _link.BorderStyle = BorderStyle.None;
-        _link.BackColor = Color.FromArgb(12, 8, 6);
-        _link.ForeColor = Color.FromArgb(243, 230, 200);
-        _link.Location = new Point(110, 8);
-        _link.Width = 280;
-        _link.Anchor = AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Top;
-        _link.PlaceholderText = "Paste a YouTube link";
-        _link.KeyDown += (_, e) =>
-        {
-            if (e.KeyCode == Keys.Enter)
-            {
-                e.SuppressKeyPress = true;
-                Play(_link.Text);
-            }
-            else if (e.KeyCode == Keys.Escape)
-            {
-                e.SuppressKeyPress = true;
-                ActiveControl = null;
-            }
-        };
-
-        var close = new Button
-        {
-            Text = "x",
-            FlatStyle = FlatStyle.Flat,
-            ForeColor = Color.FromArgb(224, 177, 90),
-            BackColor = Color.FromArgb(28, 18, 12),
-            Size = new Size(28, 24),
-            Location = new Point(title.Width - 32, 4),
-            Anchor = AnchorStyles.Top | AnchorStyles.Right,
-            TabStop = false,
-        };
-        close.FlatAppearance.BorderSize = 0;
-        close.Click += (_, _) => Close();
-
-        title.Controls.Add(word);
-        title.Controls.Add(_link);
-        title.Controls.Add(close);
-        title.Resize += (_, _) => _link.Width = Math.Max(80, title.Width - 160);
-
-        var grip = new Panel
-        {
-            Size = new Size(14, 14),
-            BackColor = Color.FromArgb(199, 148, 71),
-            Cursor = Cursors.SizeNWSE,
-            Anchor = AnchorStyles.Bottom | AnchorStyles.Right,
-        };
-        grip.MouseDown += (_, e) =>
-        {
-            if (e.Button != MouseButtons.Left)
-            {
-                return;
-            }
-
-            _resizing = true;
-            _resizeGrab = Size;
-            _resizeStart = Cursor.Position;
-        };
-        grip.MouseMove += (_, _) =>
-        {
-            if (!_resizing)
-            {
-                return;
-            }
-
-            var delta = new Point(Cursor.Position.X - _resizeStart.X, Cursor.Position.Y - _resizeStart.Y);
-            Size = new Size(Math.Max(MinWidth, _resizeGrab.Width + delta.X), Math.Max(MinHeight, _resizeGrab.Height + delta.Y));
-        };
-        grip.MouseUp += (_, _) => _resizing = false;
-
-        _status.Dock = DockStyle.Fill;
-        _status.TextAlign = ContentAlignment.MiddleCenter;
-        _status.ForeColor = Color.FromArgb(224, 177, 90);
-        _status.BackColor = Color.FromArgb(8, 5, 3);
-        _status.Text = "Waiting for Wow.exe";
-
-        var stage = new Panel { Dock = DockStyle.Fill, BackColor = Color.FromArgb(8, 5, 3) };
-        stage.Controls.Add(_video);
-        stage.Controls.Add(_status);
-        _video.Visible = false;
-
-        Controls.Add(stage);
-        Controls.Add(title);
-        Controls.Add(grip);
-        grip.Location = new Point(ClientSize.Width - grip.Width - 2, ClientSize.Height - grip.Height - 2);
-        grip.BringToFront();
-        Resize += (_, _) =>
-        {
-            grip.Location = new Point(ClientSize.Width - grip.Width - 2, ClientSize.Height - grip.Height - 2);
-            grip.BringToFront();
-        };
-
-        if (!string.IsNullOrWhiteSpace(initialLink))
-        {
-            _link.Text = initialLink;
+            _pendingId = id;
         }
 
         _follow.Tick += (_, _) => FollowWow();
         _follow.Start();
         Shown += async (_, _) => await InitVideo();
+    }
+
+    protected override bool ShowWithoutActivation => true;
+
+    protected override void SetVisibleCore(bool value)
+    {
+        base.SetVisibleCore(_allowShow && value);
     }
 
     private async Task InitVideo()
@@ -201,85 +84,30 @@ internal sealed class OverlayForm : Form
                 }
             };
             _webReady = true;
-            _status.Visible = false;
-            _video.Visible = true;
-            if (_pendingId != null || !string.IsNullOrWhiteSpace(_link.Text))
+            if (_pendingId != null)
             {
-                if (_pendingId == null)
-                {
-                    Play(_link.Text);
-                }
-                else
-                {
-                    ShowPlayer();
-                }
-            }
-            else
-            {
-                _video.CoreWebView2.NavigateToString(BlankPage);
+                ShowPlayer();
             }
         }
         catch (Exception ex)
         {
-            _status.Text = "Video view failed to start.\n" + ex.Message;
-            _status.Visible = true;
-        }
-    }
-
-    private void Play(string text)
-    {
-        var id = ParseId(text);
-        if (id == null)
-        {
-            _status.Text = "That is not a YouTube link.";
-            _status.Visible = true;
-            return;
-        }
-
-        _pendingId = id;
-        _status.Visible = false;
-        _video.Visible = true;
-        ShowPlayer();
-    }
-
-    private void ShowPlayer()
-    {
-        if (!_webReady || _video.CoreWebView2 == null)
-        {
-            return;
-        }
-
-        if (!_playerReady)
-        {
-            _video.CoreWebView2.Navigate("https://hearthscreen.app/player.html");
-            return;
-        }
-
-        if (_pendingId != null)
-        {
-            _video.CoreWebView2.ExecuteScriptAsync("play('" + _pendingId + "')");
+            Text = ex.Message;
         }
     }
 
     private void FollowWow()
     {
-        if (_dragging || _resizing)
-        {
-            return;
-        }
-
         var wow = WowWindow.Find(out var pid);
         if (wow == IntPtr.Zero || !WowWindow.IsWindow(wow))
         {
             _wow = IntPtr.Zero;
-            ShowIdle();
+            Park();
             return;
         }
 
         _wow = wow;
         _wowPid = pid;
-        var overWow = WowWindow.IsWowForeground(Handle, _wow, _wowPid) && !WowWindow.IsIconic(_wow);
-        if (!overWow)
+        if (!WowWindow.IsWowForeground(Handle, _wow, _wowPid) || WowWindow.IsIconic(_wow))
         {
             Park();
             return;
@@ -290,75 +118,27 @@ internal sealed class OverlayForm : Form
             return;
         }
 
-        Rectangle stage;
+        TrackedFrame? tracked;
         try
         {
-            var found = FindStage(rect);
-            if (found == null)
-            {
-                Park();
-                return;
-            }
-
-            stage = found.Value;
+            tracked = Capture(rect);
         }
         catch
         {
             return;
         }
 
-        RaiseOverWow(stage.X, stage.Y, stage.Width, stage.Height);
-    }
-
-    protected override bool ShowWithoutActivation => true;
-
-    protected override void SetVisibleCore(bool value)
-    {
-        base.SetVisibleCore(_allowShow && value);
-    }
-
-    private void ShowIdle()
-    {
-        if (_covering && IsHandleCreated)
+        if (tracked?.VideoId == null)
         {
-            WowWindow.SetWindowPos(Handle, WowWindow.HwndNotTopmost, 0, 0, 0, 0, WowWindow.SwpNoMove | WowWindow.SwpNoSize | WowWindow.SwpNoActivate);
-        }
-
-        _covering = false;
-        _tracking = false;
-        _lastRect = Rectangle.Empty;
-        _allowShow = true;
-        if (!Visible)
-        {
-            if (Location.X < 0 || Location.Y < 0)
-            {
-                var area = Screen.PrimaryScreen?.WorkingArea ?? new Rectangle(0, 0, 800, 600);
-                Location = new Point(area.Left + 80, area.Top + 80);
-            }
-
-            Show();
-        }
-    }
-
-    private void Park()
-    {
-        if (!_covering && !Visible)
-        {
+            Park();
             return;
         }
 
-        _covering = false;
-        _tracking = false;
-        _lastRect = Rectangle.Empty;
-        if (IsHandleCreated)
-        {
-            WowWindow.SetWindowPos(Handle, WowWindow.HwndNotTopmost, 0, 0, 0, 0, WowWindow.SwpNoMove | WowWindow.SwpNoSize | WowWindow.SwpNoActivate);
-        }
-
-        Hide();
+        RaiseOverWow(rect.Left + tracked.Stage.X, rect.Top + tracked.Stage.Y, tracked.Stage.Width, tracked.Stage.Height);
+        Accept(tracked.VideoId);
     }
 
-    private Rectangle? FindStage(WowWindow.Rect wow)
+    private TrackedFrame? Capture(WowWindow.Rect wow)
     {
         var width = wow.Right - wow.Left;
         var height = wow.Bottom - wow.Top;
@@ -378,19 +158,70 @@ internal sealed class OverlayForm : Form
             graphics.CopyFromScreen(wow.Left, wow.Top, 0, 0, new Size(width, height), CopyPixelOperation.SourceCopy);
         }
 
-        var stage = FrameTracker.FindStage(_capture);
-        if (stage == null)
+        return FrameTracker.Find(_capture);
+    }
+
+    private void Accept(string id)
+    {
+        if (id == _pendingId)
         {
-            return null;
+            return;
         }
 
-        return new Rectangle(wow.Left + stage.Value.X, wow.Top + stage.Value.Y, stage.Value.Width, stage.Value.Height);
+        if (id == _candidate)
+        {
+            _candidateHits++;
+        }
+        else
+        {
+            _candidate = id;
+            _candidateHits = 1;
+        }
+
+        if (_candidateHits >= 2)
+        {
+            _pendingId = id;
+            ShowPlayer();
+        }
+    }
+
+    private void ShowPlayer()
+    {
+        if (!_webReady || _video.CoreWebView2 == null || _pendingId == null)
+        {
+            return;
+        }
+
+        if (!_playerReady)
+        {
+            _video.CoreWebView2.Navigate("https://hearthscreen.app/player.html");
+            return;
+        }
+
+        _video.CoreWebView2.ExecuteScriptAsync("play('" + _pendingId + "')");
+    }
+
+    private void Park()
+    {
+        if (!_covering && !Visible)
+        {
+            return;
+        }
+
+        _covering = false;
+        _lastRect = Rectangle.Empty;
+        if (IsHandleCreated)
+        {
+            WowWindow.SetWindowPos(Handle, WowWindow.HwndNotTopmost, 0, 0, 0, 0, WowWindow.SwpNoMove | WowWindow.SwpNoSize | WowWindow.SwpNoActivate);
+        }
+
+        Hide();
     }
 
     private void RaiseOverWow(int x, int y, int width, int height)
     {
         var rect = new Rectangle(x, y, width, height);
-        if (_tracking
+        if (_covering
             && Math.Abs(_lastRect.X - rect.X) < 3
             && Math.Abs(_lastRect.Y - rect.Y) < 3
             && Math.Abs(_lastRect.Width - rect.Width) < 3
@@ -408,42 +239,6 @@ internal sealed class OverlayForm : Form
         WowWindow.SetWindowPos(Handle, WowWindow.HwndTopmost, x, y, width, height, WowWindow.SwpNoActivate);
         _lastRect = rect;
         _covering = true;
-        _tracking = true;
-    }
-
-    private void TitleMouseDown(object? sender, MouseEventArgs e)
-    {
-        if (e.Button != MouseButtons.Left || sender is not Control control)
-        {
-            return;
-        }
-
-        _dragging = true;
-        _dragGrab = control.PointToScreen(e.Location);
-        _dragGrab.Offset(-Location.X, -Location.Y);
-    }
-
-    private void TitleMouseMove(object? sender, MouseEventArgs e)
-    {
-        if (!_dragging || sender is not Control control)
-        {
-            return;
-        }
-
-        var screen = control.PointToScreen(e.Location);
-        var x = screen.X - _dragGrab.X;
-        var y = screen.Y - _dragGrab.Y;
-        if (_wow != IntPtr.Zero && WowWindow.GetWindowRect(_wow, out var rect))
-        {
-            var maxX = Math.Max(rect.Left, rect.Right - Width);
-            var maxY = Math.Max(rect.Top, rect.Bottom - Height);
-            x = Math.Clamp(x, rect.Left, maxX);
-            y = Math.Clamp(y, rect.Top, maxY);
-            _offset = new Point(x - rect.Left, y - rect.Top);
-            _placed = true;
-        }
-
-        Location = new Point(x, y);
     }
 
     private static string? ParseId(string text)
@@ -464,11 +259,11 @@ internal sealed class OverlayForm : Form
         return id.Length >= 11 && IdPattern.IsMatch(id[..11]) ? id[..11] : null;
     }
 
-    private static readonly Regex IdPattern = new("^[\\w-]{11}$", RegexOptions.Compiled);
+    private static readonly System.Text.RegularExpressions.Regex IdPattern = new("^[\\w-]{11}$", System.Text.RegularExpressions.RegexOptions.Compiled);
 
-    private static readonly Regex LinkPattern = new(
+    private static readonly System.Text.RegularExpressions.Regex LinkPattern = new(
         @"youtu\.be/(?<id>[\w-]+)|[?&]v=(?<id>[\w-]+)|/(?:embed|shorts|live|v)/(?<id>[\w-]+)",
-        RegexOptions.Compiled | RegexOptions.IgnoreCase);
+        System.Text.RegularExpressions.RegexOptions.Compiled | System.Text.RegularExpressions.RegexOptions.IgnoreCase);
 
     private const string PlayerPage = """
         <!doctype html>
@@ -488,11 +283,5 @@ internal sealed class OverlayForm : Form
         </script>
         </body>
         </html>
-        """;
-
-    private const string BlankPage = """
-        <!doctype html><html><body style="margin:0;background:#080503;color:#e0b15a;font:16px Segoe UI,sans-serif;display:grid;place-items:center;height:100vh">
-        <p>Paste a YouTube link in the bar.</p>
-        </body></html>
         """;
 }
