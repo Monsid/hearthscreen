@@ -17,6 +17,18 @@ local function HandleSlash(msg)
     HS.Player.Hide()
     return
   end
+  if command == "lock" then
+    HS.Player.Show()
+    HS.Player.SetLocked(true)
+    HS.Say("Locked. The window will not resize.")
+    return
+  end
+  if command == "unlock" then
+    HS.Player.Show()
+    HS.Player.SetLocked(false)
+    HS.Say("Unlocked. Drag the edges, or click outside the window to lock it again.")
+    return
+  end
   HS.Player.Show()
   HS.Player.SetLink(msg)
 end

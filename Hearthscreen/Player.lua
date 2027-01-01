@@ -465,6 +465,11 @@ local function Build()
   end
 end
 
+function HS.Player.SetLocked(value)
+  Build()
+  SetLocked(value)
+end
+
 function HS.Player.SetLink(text)
   Build()
   local _, id = HS.ParseLink(text or "")
