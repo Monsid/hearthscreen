@@ -17,6 +17,7 @@ internal sealed class OverlayForm : Form
     private string? _pendingId;
     private string? _candidate;
     private int _candidateHits;
+    private int _misses;
     private bool _playerReady;
     private bool _webReady;
     private int _alphaPct = -1;
@@ -157,15 +158,24 @@ internal sealed class OverlayForm : Form
             return;
         }
 
-        if (tracked?.VideoId == null)
+        if (tracked == null)
         {
-            Park();
+            _misses++;
+            if (_misses > 8)
+            {
+                Park();
+            }
+
             return;
         }
 
+        _misses = 0;
         RaiseOverWow(rect.Left + tracked.Stage.X, rect.Top + tracked.Stage.Y, tracked.Stage.Width, tracked.Stage.Height);
         ApplyAlpha(tracked.Alpha);
-        Accept(tracked.VideoId);
+        if (!string.IsNullOrEmpty(tracked.VideoId))
+        {
+            Accept(tracked.VideoId);
+        }
     }
 
     private TrackedFrame? Capture(WowWindow.Rect wow)
@@ -208,7 +218,8 @@ internal sealed class OverlayForm : Form
             _candidateHits = 1;
         }
 
-        if (_candidateHits >= 2)
+        var needed = string.IsNullOrEmpty(_pendingId) ? 2 : 5;
+        if (_candidateHits >= needed)
         {
             _pendingId = id;
             ShowPlayer();

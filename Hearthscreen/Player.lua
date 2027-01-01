@@ -76,17 +76,28 @@ local function Layout()
     return
   end
   titleBar:SetHeight(h * TITLE)
+  local boxX = w * 0.02
+  local boxY = h * 0.09
+  local boxW = w * 0.96
+  local boxH = h * 0.81
+  local vidW = boxW
+  local vidH = vidW * 9 / 16
+  if vidH > boxH then
+    vidH = boxH
+    vidW = vidH * 16 / 9
+  end
+  local left = boxX + ((boxW - vidW) / 2)
+  local top = boxY + ((boxH - vidH) / 2)
   stage:ClearAllPoints()
-  stage:SetPoint("TOPLEFT", frame, "TOPLEFT", w * 0.012, -(h * TITLE))
-  stage:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -(w * 0.012), h * CODE)
+  stage:SetPoint("TOPLEFT", frame, "TOPLEFT", left, -top)
+  stage:SetSize(vidW, vidH)
   stageText:ClearAllPoints()
-  stageText:SetPoint("TOPLEFT", stage, "TOPLEFT", 16, -16)
-  stageText:SetPoint("BOTTOMRIGHT", stage, "BOTTOMRIGHT", -16, 16)
+  stageText:SetPoint("CENTER", stage, "CENTER", 0, 0)
 
   local x0 = w * 0.04
   local slot = (w * 0.92) / TOTAL
   local band = h * CODE
-  local sepW = math.max(3, slot * 0.28)
+  local sepW = 2
   for i = 1, TOTAL do
     local x = x0 + ((i - 1) * slot)
     seps[i]:ClearAllPoints()

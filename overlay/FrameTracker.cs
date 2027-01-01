@@ -33,7 +33,7 @@ internal static class FrameTracker
             for (var y = 0; y < bitmap.Height; y += 2)
             {
                 var row = y * stride;
-                for (var x = 0; x < bitmap.Width; x += 2)
+                for (var x = 0; x < bitmap.Width; x++)
                 {
                     var i = row + (x * 4);
                     var b = bytes[i];
@@ -73,30 +73,8 @@ internal static class FrameTracker
         var bestScore = 0;
         foreach (var pair in rows)
         {
-            var ticks = Ticks(pair.Value);
-            if (ticks.Count != TotalBits + 1)
-            {
-                continue;
-            }
-
-            var pitch = (ticks[^1] - ticks[0]) / (double)TotalBits;
-            if (pitch < 4)
-            {
-                continue;
-            }
-
-            var regular = true;
-            for (var i = 1; i < ticks.Count; i++)
-            {
-                var expected = ticks[0] + (pitch * i);
-                if (Math.Abs(ticks[i] - expected) > pitch * 0.45)
-                {
-                    regular = false;
-                    break;
-                }
-            }
-
-            if (!regular)
+            var ticks = RegularTicks(pair.Value);
+            if (ticks == null)
             {
                 continue;
             }
@@ -105,17 +83,12 @@ internal static class FrameTracker
             var bits = new int[TotalBits];
             for (var i = 0; i < TotalBits; i++)
             {
-                var x = (int)Math.Round((ticks[i] + ticks[i + 1]) / 2.0);
+                var x = (ticks[i] + ticks[i + 1]) / 2;
                 bits[i] = Bright(bytes, stride, bitmap.Width, bitmap.Height, x, y) ? 1 : 0;
             }
 
-            var id = DecodeId(bits);
-            if (id == null)
-            {
-                continue;
-            }
-
-            var frameWidth = (int)Math.Round((ticks[^1] - ticks[0]) / 0.92);
+            var span = ticks[^1] - ticks[0];
+            var frameWidth = (int)Math.Round(span / 0.92);
             var frameLeft = ticks[0] - (int)Math.Round(frameWidth * 0.04);
             var top = FindTop(bytes, stride, bitmap.Width, frameLeft, frameLeft + frameWidth, y);
             var height = top >= 0
@@ -126,16 +99,17 @@ internal static class FrameTracker
                 top = Math.Max(0, y - (int)Math.Round(height * 0.965));
             }
 
-            if (frameWidth < 300 || height < 160)
+            if (frameWidth < 280 || height < 160)
             {
                 continue;
             }
 
-            var stage = new Rectangle(
-                frameLeft + (int)Math.Round(frameWidth * 0.012),
-                top + (int)Math.Round(height * 0.08),
-                Math.Max(80, (int)Math.Round(frameWidth * 0.976)),
-                Math.Max(60, (int)Math.Round(height * 0.85)));
+            var stage = FitVideo(frameLeft, top, frameWidth, height);
+            if (stage.Width < 160 || stage.Height < 90)
+            {
+                continue;
+            }
+
             if (stage.Width * stage.Height <= bestScore)
             {
                 continue;
@@ -145,7 +119,7 @@ internal static class FrameTracker
             best = new TrackedFrame
             {
                 Stage = stage,
-                VideoId = id,
+                VideoId = DecodeId(bits),
                 Alpha = DecodeAlpha(bits),
             };
         }
@@ -153,18 +127,23 @@ internal static class FrameTracker
         return best;
     }
 
-    private static List<int> Ticks(List<int> xs)
+    private static int[]? RegularTicks(List<int> xs)
     {
+        if (xs.Count < TotalBits)
+        {
+            return null;
+        }
+
         xs.Sort();
-        var ticks = new List<int>();
+        var blobs = new List<int>();
         var sum = 0;
         var count = 0;
         var anchor = xs[0];
         foreach (var x in xs)
         {
-            if (count > 0 && x - anchor > 8)
+            if (count > 0 && x - anchor > 2)
             {
-                ticks.Add(sum / count);
+                blobs.Add(sum / count);
                 sum = 0;
                 count = 0;
             }
@@ -176,10 +155,83 @@ internal static class FrameTracker
 
         if (count > 0)
         {
-            ticks.Add(sum / count);
+            blobs.Add(sum / count);
         }
 
-        return ticks;
+        var need = TotalBits + 1;
+        if (blobs.Count < need)
+        {
+            return null;
+        }
+
+        if (blobs.Count == need)
+        {
+            return Even(blobs, 0, need) ? blobs.ToArray() : null;
+        }
+
+        int[]? best = null;
+        var bestError = double.MaxValue;
+        for (var start = 0; start <= blobs.Count - need; start++)
+        {
+            if (!Even(blobs, start, need))
+            {
+                continue;
+            }
+
+            var pitch = (blobs[start + need - 1] - blobs[start]) / (double)TotalBits;
+            var error = 0.0;
+            for (var i = 1; i < need; i++)
+            {
+                error += Math.Abs(blobs[start + i] - blobs[start] - (pitch * i));
+            }
+
+            if (error < bestError)
+            {
+                bestError = error;
+                best = blobs.GetRange(start, need).ToArray();
+            }
+        }
+
+        return best;
+    }
+
+    private static bool Even(List<int> blobs, int start, int count)
+    {
+        var pitch = (blobs[start + count - 1] - blobs[start]) / (double)(count - 1);
+        if (pitch < 3)
+        {
+            return false;
+        }
+
+        for (var i = 1; i < count; i++)
+        {
+            var expected = blobs[start] + (pitch * i);
+            if (Math.Abs(blobs[start + i] - expected) > Math.Max(2, pitch * 0.35))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static Rectangle FitVideo(int frameLeft, int frameTop, int frameWidth, int frameHeight)
+    {
+        var boxX = frameLeft + (int)Math.Round(frameWidth * 0.02);
+        var boxY = frameTop + (int)Math.Round(frameHeight * 0.09);
+        var boxW = (int)Math.Round(frameWidth * 0.96);
+        var boxH = (int)Math.Round(frameHeight * 0.81);
+        var vidW = boxW;
+        var vidH = (int)Math.Round(vidW * 9.0 / 16.0);
+        if (vidH > boxH)
+        {
+            vidH = boxH;
+            vidW = (int)Math.Round(vidH * 16.0 / 9.0);
+        }
+
+        var x = boxX + ((boxW - vidW) / 2);
+        var y = boxY + ((boxH - vidH) / 2);
+        return new Rectangle(x, y, Math.Max(1, vidW), Math.Max(1, vidH));
     }
 
     private static string? DecodeId(int[] bits)
