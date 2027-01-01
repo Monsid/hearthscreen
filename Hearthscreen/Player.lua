@@ -5,7 +5,9 @@ HS.Player = HS.Player or {}
 
 local TITLE = 0.08
 local CODE = 0.07
-local BITS = 66
+local ID_BITS = 66
+local ALPHA_BITS = 7
+local TOTAL = ID_BITS + ALPHA_BITS
 local ALPH = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-"
 
 local frame
@@ -40,15 +42,30 @@ local function Paint(id)
       end
     end
   end
-  if not ok or #bits ~= BITS then
+  if not ok or #bits ~= ID_BITS then
     bits = {}
-    for i = 1, BITS do
+    for i = 1, ID_BITS do
       bits[i] = 0
     end
   end
-  for i = 1, BITS do
+  for i = 1, ID_BITS do
     local v = bits[i] == 1 and 1 or 0
     cells[i]:SetColorTexture(v, v, v, 1)
+  end
+end
+
+local function PaintAlpha(pct)
+  pct = math.floor((pct or 100) + 0.5)
+  if pct < 25 then
+    pct = 25
+  end
+  if pct > 100 then
+    pct = 100
+  end
+  for b = 6, 0, -1 do
+    local bit = math.floor(pct / (2 ^ b)) % 2
+    local v = bit == 1 and 1 or 0
+    cells[ID_BITS + (6 - b) + 1]:SetColorTexture(v, v, v, 1)
   end
 end
 
@@ -65,14 +82,18 @@ local function Layout()
   stageText:SetPoint("TOPLEFT", stage, "TOPLEFT", 16, -16)
   stageText:SetPoint("BOTTOMRIGHT", stage, "BOTTOMRIGHT", -16, 16)
 
-  local x0 = w * 0.05
-  local cell = (w * 0.90) / BITS
-  local band = h * CODE
-  for i = 1, BITS do
-    cells[i]:ClearAllPoints()
-    cells[i]:SetSize(math.max(2, cell - 1), math.max(4, band - 2))
-    cells[i]:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", x0 + ((i - 1) * cell), 1)
+  local function Place(startIndex, count, x0, span)
+    local cell = span / count
+    local band = h * CODE
+    for i = 1, count do
+      local cellTex = cells[startIndex + i - 1]
+      cellTex:ClearAllPoints()
+      cellTex:SetSize(math.max(2, cell - 1), math.max(4, band - 2))
+      cellTex:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", x0 + ((i - 1) * cell), 1)
+    end
   end
+  Place(1, ID_BITS, w * 0.04, w * 0.74)
+  Place(ID_BITS + 1, ALPHA_BITS, w * 0.80, w * 0.16)
 end
 
 local function ApplySize()
@@ -90,6 +111,9 @@ local function Corner(point, r, g, b)
   marker:SetSize(10, 10)
   marker:SetColorTexture(r, g, b, 1)
   marker:SetPoint("CENTER", frame, point, 0, 0)
+  if marker.SetIgnoreParentAlpha then
+    marker:SetIgnoreParentAlpha(true)
+  end
 end
 
 local function Build()
@@ -110,21 +134,52 @@ local function Build()
   bg:SetAllPoints()
   bg:SetColorTexture(0.05, 0.04, 0.03, 0.96)
 
-  local function Edge(point1, point2, horizontal)
+  local function Span(point1, point2, horizontal, size, r, g, b)
     local tex = frame:CreateTexture(nil, "BORDER")
-    tex:SetColorTexture(0.78, 0.58, 0.28, 1)
-    tex:SetPoint(point1)
-    tex:SetPoint(point2)
+    tex:SetColorTexture(r, g, b, 1)
+    tex:SetPoint(point1, frame, point1, 0, 0)
+    tex:SetPoint(point2, frame, point2, 0, 0)
     if horizontal then
-      tex:SetHeight(2)
+      tex:SetHeight(size)
     else
-      tex:SetWidth(2)
+      tex:SetWidth(size)
     end
   end
-  Edge("TOPLEFT", "TOPRIGHT", true)
-  Edge("BOTTOMLEFT", "BOTTOMRIGHT", true)
-  Edge("TOPLEFT", "BOTTOMLEFT", false)
-  Edge("TOPRIGHT", "BOTTOMRIGHT", false)
+  Span("TOPLEFT", "TOPRIGHT", true, 2, 0.95, 0.8, 0.4)
+  Span("BOTTOMLEFT", "BOTTOMRIGHT", true, 2, 0.72, 0.5, 0.18)
+  Span("TOPLEFT", "BOTTOMLEFT", false, 2, 0.9, 0.72, 0.32)
+  Span("TOPRIGHT", "BOTTOMRIGHT", false, 2, 0.55, 0.36, 0.12)
+
+  local function Inset(point1, point2, horizontal, x1, y1, x2, y2)
+    local tex = frame:CreateTexture(nil, "BORDER", nil, 1)
+    tex:SetColorTexture(0.45, 0.3, 0.1, 1)
+    tex:SetPoint(point1, frame, point1, x1, y1)
+    tex:SetPoint(point2, frame, point2, x2, y2)
+    if horizontal then
+      tex:SetHeight(1)
+    else
+      tex:SetWidth(1)
+    end
+  end
+  Inset("TOPLEFT", "TOPRIGHT", true, 7, -7, -7, -7)
+  Inset("BOTTOMLEFT", "BOTTOMRIGHT", true, 7, 7, -7, 7)
+  Inset("TOPLEFT", "BOTTOMLEFT", false, 7, -7, 7, 7)
+  Inset("TOPRIGHT", "BOTTOMRIGHT", false, -7, -7, -7, 7)
+
+  local function Bracket(point, x, y)
+    local across = frame:CreateTexture(nil, "ARTWORK", nil, 2)
+    across:SetColorTexture(0.98, 0.86, 0.48, 1)
+    across:SetSize(34, 3)
+    across:SetPoint(point, frame, point, x, y)
+    local down = frame:CreateTexture(nil, "ARTWORK", nil, 2)
+    down:SetColorTexture(0.98, 0.86, 0.48, 1)
+    down:SetSize(3, 34)
+    down:SetPoint(point, frame, point, x, y)
+  end
+  Bracket("TOPLEFT", 2, -2)
+  Bracket("TOPRIGHT", -2, -2)
+  Bracket("BOTTOMLEFT", 2, 2)
+  Bracket("BOTTOMRIGHT", -2, 2)
 
   Corner("TOPLEFT", 1, 0, 1)
   Corner("BOTTOMRIGHT", 1, 0, 1)
@@ -149,7 +204,6 @@ local function Build()
 
   input = CreateFrame("EditBox", nil, titleBar)
   input:SetPoint("LEFT", titleText, "RIGHT", 12, 0)
-  input:SetPoint("RIGHT", -8, 0)
   input:SetHeight(18)
   input:SetAutoFocus(false)
   input:SetFontObject(ChatFontNormal)
@@ -171,6 +225,9 @@ local function Build()
   local close = CreateFrame("Button", nil, frame)
   close:SetSize(22, 22)
   close:SetPoint("TOPRIGHT", -6, -6)
+  local closeBg = close:CreateTexture(nil, "BACKGROUND")
+  closeBg:SetAllPoints()
+  closeBg:SetColorTexture(0.28, 0.18, 0.06, 1)
   local closeText = close:CreateFontString(nil, "OVERLAY", "GameFontNormal")
   closeText:SetPoint("CENTER")
   closeText:SetText("x")
@@ -185,14 +242,56 @@ local function Build()
   stageText:SetJustifyV("MIDDLE")
   stageText:SetText("Paste a link above, or /hs and a link.")
 
-  for i = 1, BITS do
+  for i = 1, TOTAL do
     local cell = frame:CreateTexture(nil, "OVERLAY", nil, 3)
     cell:SetColorTexture(0, 0, 0, 1)
+    if cell.SetIgnoreParentAlpha then
+      cell:SetIgnoreParentAlpha(true)
+    end
     cells[i] = cell
   end
 
+  local fadeValue = titleBar:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+  fadeValue:SetPoint("RIGHT", -4, 0)
+  fadeValue:SetText("100%")
+  local fade = CreateFrame("Slider", nil, titleBar)
+  fade:SetPoint("RIGHT", fadeValue, "LEFT", -6, 0)
+  fade:SetSize(88, 16)
+  fade:SetOrientation("HORIZONTAL")
+  fade:SetMinMaxValues(25, 100)
+  fade:SetValueStep(5)
+  local fadeTrack = fade:CreateTexture(nil, "BACKGROUND")
+  fadeTrack:SetColorTexture(0.2, 0.13, 0.05, 1)
+  fadeTrack:SetPoint("LEFT", 0, 0)
+  fadeTrack:SetPoint("RIGHT", 0, 0)
+  fadeTrack:SetHeight(4)
+  fade:SetThumbTexture("Interface\\Buttons\\UI-SliderBar-Button-Horizontal")
+  local thumb = fade:GetThumbTexture()
+  if thumb then
+    thumb:SetSize(14, 16)
+  end
+  input:SetPoint("RIGHT", fade, "LEFT", -10, 0)
+  fade:SetScript("OnValueChanged", function(_, value)
+    local pct = math.floor(value + 0.5)
+    if pct < 25 then
+      pct = 25
+    end
+    if pct > 100 then
+      pct = 100
+    end
+    HS.DB().alpha = pct / 100
+    frame:SetAlpha(pct / 100)
+    fadeValue:SetText(pct .. "%")
+    PaintAlpha(pct)
+  end)
+
   ApplySize()
   Paint(HS.DB().video)
+  local saved = math.floor(((HS.DB().alpha or 1) * 100) + 0.5)
+  if saved < 25 or saved > 100 then
+    saved = 100
+  end
+  fade:SetValue(saved)
 
   local point = HS.DB().playerPoint
   if type(point) == "table" and type(point[1]) == "string" and type(point[2]) == "string" then

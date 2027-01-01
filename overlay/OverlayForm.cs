@@ -19,6 +19,7 @@ internal sealed class OverlayForm : Form
     private int _candidateHits;
     private bool _playerReady;
     private bool _webReady;
+    private int _alphaPct = -1;
 
     public OverlayForm(string initialLink)
     {
@@ -40,6 +41,34 @@ internal sealed class OverlayForm : Form
         _follow.Tick += (_, _) => FollowWow();
         _follow.Start();
         Shown += async (_, _) => await InitVideo();
+    }
+
+    protected override CreateParams CreateParams
+    {
+        get
+        {
+            var style = base.CreateParams;
+            style.ExStyle |= WowWindow.WsExLayered;
+            return style;
+        }
+    }
+
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        WowWindow.SetLayeredWindowAttributes(Handle, 0, 255, WowWindow.LwaAlpha);
+        _alphaPct = 100;
+    }
+
+    private void ApplyAlpha(int pct)
+    {
+        if (pct < 25 || pct > 100 || pct == _alphaPct || !IsHandleCreated)
+        {
+            return;
+        }
+
+        _alphaPct = pct;
+        WowWindow.SetLayeredWindowAttributes(Handle, 0, (byte)(pct * 255 / 100), WowWindow.LwaAlpha);
     }
 
     protected override bool ShowWithoutActivation => true;
@@ -135,6 +164,7 @@ internal sealed class OverlayForm : Form
         }
 
         RaiseOverWow(rect.Left + tracked.Stage.X, rect.Top + tracked.Stage.Y, tracked.Stage.Width, tracked.Stage.Height);
+        ApplyAlpha(tracked.Alpha);
         Accept(tracked.VideoId);
     }
 

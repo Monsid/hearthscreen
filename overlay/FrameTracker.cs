@@ -9,6 +9,7 @@ internal sealed class TrackedFrame
 {
     public Rectangle Stage { get; init; }
     public string? VideoId { get; init; }
+    public int Alpha { get; init; } = 100;
 }
 
 internal static class FrameTracker
@@ -105,6 +106,7 @@ internal static class FrameTracker
                 {
                     Stage = stage,
                     VideoId = ReadId(bytes, stride, bitmap.Width, bitmap.Height, topLeft, width, height),
+                    Alpha = ReadAlpha(bytes, stride, bitmap.Width, bitmap.Height, topLeft, width, height),
                 };
             }
         }
@@ -118,7 +120,7 @@ internal static class FrameTracker
         var any = false;
         for (var i = 0; i < 66; i++)
         {
-            var fx = 0.05 + ((i + 0.5) * 0.90 / 66.0);
+            var fx = 0.04 + ((i + 0.5) * 0.74 / 66.0);
             var x = topLeft.X + (int)Math.Round(frameWidth * fx);
             var y = topLeft.Y + (int)Math.Round(frameHeight * 0.965);
             var on = Bright(bytes, stride, width, height, x, y);
@@ -153,6 +155,20 @@ internal static class FrameTracker
 
         var text = id.ToString();
         return text == "AAAAAAAAAAA" ? null : text;
+    }
+
+    private static int ReadAlpha(byte[] bytes, int stride, int width, int height, Point topLeft, int frameWidth, int frameHeight)
+    {
+        var value = 0;
+        for (var i = 0; i < 7; i++)
+        {
+            var fx = 0.80 + ((i + 0.5) * 0.16 / 7.0);
+            var x = topLeft.X + (int)Math.Round(frameWidth * fx);
+            var y = topLeft.Y + (int)Math.Round(frameHeight * 0.965);
+            value = (value << 1) | (Bright(bytes, stride, width, height, x, y) ? 1 : 0);
+        }
+
+        return value is >= 25 and <= 100 ? value : 100;
     }
 
     private static bool Bright(byte[] bytes, int stride, int width, int height, int x, int y)
