@@ -913,6 +913,7 @@ internal sealed class OverlayForm : Form
     private void FollowWow()
     {
         ApplyPassThrough();
+        CheckWake();
         var wow = WowWindow.Find(out var pid);
         if (wow == IntPtr.Zero || !WowWindow.IsWindow(wow))
         {
@@ -1127,6 +1128,26 @@ internal sealed class OverlayForm : Form
 
         _playingId = _pendingId;
         _video.CoreWebView2.ExecuteScriptAsync("play('" + _pendingId + "')");
+    }
+
+    private void CheckWake()
+    {
+        var wake = Watcher.WakeFlag();
+        if (!File.Exists(wake))
+        {
+            return;
+        }
+
+        try
+        {
+            File.Delete(wake);
+        }
+        catch
+        {
+            return;
+        }
+
+        _open = true;
     }
 
     private bool WowStillRunning()

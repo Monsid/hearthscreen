@@ -69,6 +69,7 @@ internal static class Watcher
         try
         {
             InstallShortcut();
+            RegisterProtocol();
         }
         catch
         {
@@ -112,6 +113,56 @@ internal static class Watcher
     public static string QuitFlag()
     {
         return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Hearthscreen", "user-quit");
+    }
+
+    public static string WakeFlag()
+    {
+        return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Hearthscreen", "wake");
+    }
+
+    public static void Wake()
+    {
+        try
+        {
+            var flag = WakeFlag();
+            Directory.CreateDirectory(Path.GetDirectoryName(flag)!);
+            File.WriteAllText(flag, "1");
+        }
+        catch
+        {
+            // The running window stays as it is.
+        }
+    }
+
+    public static void ClearQuit()
+    {
+        try
+        {
+            var flag = QuitFlag();
+            if (File.Exists(flag))
+            {
+                File.Delete(flag);
+            }
+        }
+        catch
+        {
+            // A later start can still replace it.
+        }
+    }
+
+    public static void RegisterProtocol()
+    {
+        var exe = Environment.ProcessPath;
+        if (string.IsNullOrWhiteSpace(exe))
+        {
+            return;
+        }
+
+        using var key = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(@"Software\Classes\hearthscreen");
+        key?.SetValue("", "URL:Hearthscreen");
+        key?.SetValue("URL Protocol", "");
+        using var command = key?.CreateSubKey(@"shell\open\command");
+        command?.SetValue("", "\"" + exe + "\" \"%1\"");
     }
 
     private static void InstallShortcut()
