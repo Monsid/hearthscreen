@@ -8,6 +8,9 @@ internal sealed class OverlayForm : Form
 {
     private readonly WebView2 _video = new() { Dock = DockStyle.Fill };
     private readonly System.Windows.Forms.Timer _follow = new() { Interval = 120 };
+    private readonly System.Windows.Forms.Timer _pass = new() { Interval = 30 };
+    private bool _clickThrough;
+    private bool _passing;
 
     private Bitmap? _capture;
     private IntPtr _wow;
@@ -38,8 +41,11 @@ internal sealed class OverlayForm : Form
     private readonly Panel _bar = new() { BackColor = Color.FromArgb(28, 22, 14) };
     private readonly Panel _grip = new() { Cursor = Cursors.SizeAll, BackColor = Color.FromArgb(224, 176, 74) };
     private readonly TextBox _link = new() { BorderStyle = BorderStyle.FixedSingle, PlaceholderText = "YouTube link" };
+    private readonly Button _back = new() { Text = "<", FlatStyle = FlatStyle.Flat, Enabled = false };
+    private readonly Button _forward = new() { Text = ">", FlatStyle = FlatStyle.Flat, Enabled = false };
     private readonly TrackBar _fade = new() { Minimum = 25, Maximum = 100, Value = 100, TickFrequency = 25, SmallChange = 5, LargeChange = 10, AutoSize = false };
     private readonly Button _lock = new() { Text = "Lock", FlatStyle = FlatStyle.Flat };
+    private readonly Button _thru = new() { Text = "Click", FlatStyle = FlatStyle.Flat };
     private readonly Button _close = new() { Text = "X", FlatStyle = FlatStyle.Flat };
     private readonly Button _youtube = new() { Text = "YT", FlatStyle = FlatStyle.Flat };
     private readonly Button _twitch = new() { Text = "Twitch", FlatStyle = FlatStyle.Flat };
@@ -70,7 +76,10 @@ internal sealed class OverlayForm : Form
         _bar.Controls.Add(_twitch);
         _bar.Controls.Add(_browserBtn);
         _bar.Controls.Add(_link);
+        _bar.Controls.Add(_back);
+        _bar.Controls.Add(_forward);
         _bar.Controls.Add(_fade);
+        _bar.Controls.Add(_thru);
         _bar.Controls.Add(_lock);
         _bar.Controls.Add(_close);
         _link.KeyDown += (_, e) =>
@@ -89,6 +98,36 @@ internal sealed class OverlayForm : Form
             _editing = !_editing;
             _lock.Text = _editing ? "Lock" : "Open";
         };
+        _thru.Click += (_, _) =>
+        {
+            _clickThrough = !_clickThrough;
+            _thru.Text = _clickThrough ? "Thru" : "Click";
+            _thru.BackColor = _clickThrough ? Color.FromArgb(36, 92, 48) : Color.FromArgb(48, 36, 16);
+            if (_clickThrough)
+            {
+                _pass.Start();
+            }
+            else
+            {
+                _pass.Stop();
+            }
+
+            ApplyPassThrough();
+        };
+        _back.Click += (_, _) =>
+        {
+            if (_video.CoreWebView2?.CanGoBack == true)
+            {
+                _video.CoreWebView2.GoBack();
+            }
+        };
+        _forward.Click += (_, _) =>
+        {
+            if (_video.CoreWebView2?.CanGoForward == true)
+            {
+                _video.CoreWebView2.GoForward();
+            }
+        };
         _close.Click += (_, _) =>
         {
             _open = false;
@@ -103,6 +142,12 @@ internal sealed class OverlayForm : Form
         _link.ForeColor = Color.FromArgb(240, 220, 170);
         _lock.ForeColor = Color.FromArgb(240, 220, 170);
         _lock.BackColor = Color.FromArgb(48, 36, 16);
+        _thru.ForeColor = Color.FromArgb(210, 230, 210);
+        _thru.BackColor = Color.FromArgb(48, 36, 16);
+        _back.ForeColor = Color.FromArgb(240, 220, 170);
+        _back.BackColor = Color.FromArgb(48, 36, 16);
+        _forward.ForeColor = Color.FromArgb(240, 220, 170);
+        _forward.BackColor = Color.FromArgb(48, 36, 16);
         _close.ForeColor = Color.FromArgb(240, 210, 160);
         _close.BackColor = Color.FromArgb(48, 28, 16);
         _youtube.ForeColor = Color.FromArgb(240, 220, 170);
@@ -124,6 +169,7 @@ internal sealed class OverlayForm : Form
 
         _follow.Tick += (_, _) => FollowWow();
         _follow.Start();
+        _pass.Tick += (_, _) => ApplyPassThrough();
         Shown += async (_, _) => await InitVideo();
     }
 
@@ -335,8 +381,11 @@ internal sealed class OverlayForm : Form
         _browserBtn.Bounds = new Rectangle(122, 6, 72, _bar.Height - 12);
         _close.Bounds = new Rectangle(_bar.Width - 34, 6, 28, _bar.Height - 12);
         _lock.Bounds = new Rectangle(_close.Left - 74, 6, 68, _bar.Height - 12);
-        _fade.Bounds = new Rectangle(_lock.Left - 118, 8, 110, _bar.Height - 14);
-        _link.Bounds = new Rectangle(200, 8, Math.Max(40, _fade.Left - 206), _bar.Height - 16);
+        _thru.Bounds = new Rectangle(_lock.Left - 58, 6, 52, _bar.Height - 12);
+        _fade.Bounds = new Rectangle(_thru.Left - 108, 8, 100, _bar.Height - 14);
+        _forward.Bounds = new Rectangle(_fade.Left - 38, 6, 32, _bar.Height - 12);
+        _back.Bounds = new Rectangle(_forward.Left - 36, 6, 32, _bar.Height - 12);
+        _link.Bounds = new Rectangle(200, 8, Math.Max(40, _back.Left - 206), _bar.Height - 16);
         _video.Bounds = new Rectangle(
             ChromeEdge,
             ChromeTop,
@@ -597,6 +646,7 @@ internal sealed class OverlayForm : Form
             File.WriteAllText(Path.Combine(folder, "player.html"), PlayerPage);
             var core = _video.CoreWebView2;
             await PrepareView(core);
+            core.HistoryChanged += (_, _) => UpdateHistory();
             core.NewWindowRequested += (_, e) =>
             {
                 var uri = e.Uri ?? "";
@@ -671,6 +721,7 @@ internal sealed class OverlayForm : Form
                     _link.Text = source;
                 }
 
+                UpdateHistory();
                 if (!source.StartsWith("https://hearthscreen.app/", StringComparison.Ordinal))
                 {
                     return;
@@ -701,8 +752,43 @@ internal sealed class OverlayForm : Form
         }
     }
 
+    private void UpdateHistory()
+    {
+        var core = _video.CoreWebView2;
+        _back.Enabled = core?.CanGoBack == true;
+        _forward.Enabled = core?.CanGoForward == true;
+    }
+
+    private void ApplyPassThrough()
+    {
+        if (!IsHandleCreated)
+        {
+            return;
+        }
+
+        var pass = false;
+        if (_clickThrough && Visible && Control.MouseButtons == MouseButtons.None && WowWindow.GetCursorPos(out var cursor))
+        {
+            var bar = _bar.RectangleToScreen(_bar.ClientRectangle);
+            bar.Inflate(6, 8);
+            pass = !bar.Contains(cursor.X, cursor.Y);
+        }
+
+        if (pass == _passing)
+        {
+            return;
+        }
+
+        _passing = pass;
+        var style = WowWindow.GetWindowLongPtr(Handle, WowWindow.GwlExStyle).ToInt64();
+        const long transparent = 0x20;
+        style = pass ? style | transparent : style & ~transparent;
+        WowWindow.SetWindowLongPtr(Handle, WowWindow.GwlExStyle, new IntPtr(style));
+    }
+
     private void FollowWow()
     {
+        ApplyPassThrough();
         var wow = WowWindow.Find(out var pid);
         if (wow == IntPtr.Zero || !WowWindow.IsWindow(wow))
         {
