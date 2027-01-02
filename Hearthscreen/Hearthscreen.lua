@@ -7,11 +7,11 @@ function Hearthscreen_OnCompartmentClick()
 end
 
 local function Help()
-  HS.Say("Commands: /hs, /hearthscreen, /halfscreen show or hide the window. /hs help shows this.")
+  HS.Say("Hearthscreen opens with WoW and quits when WoW quits. /hs, /hearthscreen or /halfscreen shows or hides the window. /hs help shows this.")
   HS.Say("YT, Twitch and Browser open those sites. Paste a link and press Enter.")
   HS.Say("< and > go back and forward. Opacity fades the window.")
   HS.Say("Click lets the video take clicks. Thru passes them into WoW.")
-  HS.Say("Lock keeps the window still. Open lets you move it. Drag the gold bar, or the edges to resize. X hides it.")
+  HS.Say("Lock keeps the window still. Open lets you move it. Drag the gold bar, or the edges to resize. X closes it.")
 end
 
 local function HandleSlash(text)
@@ -36,5 +36,5 @@ greet:SetScript("OnEvent", function()
     return
   end
   greeted = true
-  HS.Say("Ready. /hs shows the window. /hs help lists the controls.")
+  HS.Say("Ready. Hearthscreen opens with WoW. /hs shows the window. /hs help lists the controls.")
 end)

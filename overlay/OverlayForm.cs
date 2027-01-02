@@ -7,8 +7,19 @@ namespace Hearthscreen;
 internal sealed class OverlayForm : Form
 {
     private readonly WebView2 _video = new() { Dock = DockStyle.Fill };
+    private readonly Label _boot = new()
+    {
+        Text = "Starting…",
+        TextAlign = ContentAlignment.MiddleCenter,
+        ForeColor = Color.FromArgb(224, 176, 74),
+        BackColor = Color.FromArgb(20, 16, 10),
+        Visible = true,
+    };
     private readonly System.Windows.Forms.Timer _follow = new() { Interval = 120 };
     private readonly System.Windows.Forms.Timer _pass = new() { Interval = 30 };
+    private bool _seenWow;
+    private int _wowMisses;
+    private bool _quitting;
     private bool _clickThrough;
     private bool _passing;
 
@@ -73,6 +84,8 @@ internal sealed class OverlayForm : Form
         ClientSize = new Size(960, 40 + 6 + 540);
         Controls.Add(_bar);
         Controls.Add(_video);
+        Controls.Add(_boot);
+        _boot.Font = new Font(Font.FontFamily, 16, FontStyle.Bold);
         _video.Dock = DockStyle.None;
         _bar.Controls.Add(_grip);
         _bar.Controls.Add(_youtube);
@@ -133,11 +146,7 @@ internal sealed class OverlayForm : Form
                 _video.CoreWebView2.GoForward();
             }
         };
-        _close.Click += (_, _) =>
-        {
-            _open = false;
-            Park();
-        };
+        _close.Click += (_, _) => QuitByUser();
         _youtube.Click += (_, _) => OpenSite("https://www.youtube.com/");
         _twitch.Click += (_, _) => OpenSite("https://www.twitch.tv/");
         _browserBtn.Click += (_, _) => EnterBrowser();
@@ -402,12 +411,16 @@ internal sealed class OverlayForm : Form
             ChromeTop,
             Math.Max(10, ClientSize.Width - (ChromeEdge * 2)),
             Math.Max(10, ClientSize.Height - ChromeTop - ChromeEdge));
+        _boot.Bounds = _video.Bounds;
+        _boot.BringToFront();
+        _bar.BringToFront();
         if (_welcome != null && !_welcomeDone)
         {
             var w = Math.Min(480, Math.Max(280, ClientSize.Width - 48));
             var h = 292;
             _welcome.Bounds = new Rectangle(Math.Max(8, (ClientSize.Width - w) / 2), ChromeTop + 18, w, h);
             _welcome.BringToFront();
+            _bar.BringToFront();
         }
     }
 
@@ -452,6 +465,7 @@ internal sealed class OverlayForm : Form
             AutoSize = false,
             Bounds = new Rectangle(16, 44, 448, 196),
             Text =
+                "Hearthscreen opens when WoW opens, and quits when WoW quits.\n" +
                 "/hs, /hearthscreen or /halfscreen shows and hides this window.\n" +
                 "/hs help prints this again in chat.\n\n" +
                 "YT, Twitch and Browser open those sites.\n" +
@@ -846,10 +860,12 @@ internal sealed class OverlayForm : Form
             {
                 ShowPlayer();
             }
+
+            _boot.Visible = false;
         }
         catch (Exception ex)
         {
-            Text = ex.Message;
+            _boot.Text = "Could not start.\n" + ex.Message;
         }
     }
 
@@ -901,10 +917,19 @@ internal sealed class OverlayForm : Form
         if (wow == IntPtr.Zero || !WowWindow.IsWindow(wow))
         {
             _wow = IntPtr.Zero;
+            _wowMisses++;
+            if (_seenWow && _wowMisses >= 8 && !WowStillRunning())
+            {
+                QuitBecauseWowClosed();
+                return;
+            }
+
             Park();
             return;
         }
 
+        _seenWow = true;
+        _wowMisses = 0;
         _wow = wow;
         _wowPid = pid;
         if (!WowWindow.IsWowForeground(Handle, _wow, _wowPid) || WowWindow.IsIconic(_wow))
@@ -1102,6 +1127,65 @@ internal sealed class OverlayForm : Form
 
         _playingId = _pendingId;
         _video.CoreWebView2.ExecuteScriptAsync("play('" + _pendingId + "')");
+    }
+
+    private bool WowStillRunning()
+    {
+        if (_wowPid != 0)
+        {
+            try
+            {
+                _ = System.Diagnostics.Process.GetProcessById((int)_wowPid);
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        foreach (var name in new[] { "Wow", "WowClassic", "Wow-64", "WowClassic-64" })
+        {
+            if (System.Diagnostics.Process.GetProcessesByName(name).Length > 0)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private void QuitByUser()
+    {
+        if (_quitting)
+        {
+            return;
+        }
+
+        _quitting = true;
+        try
+        {
+            var flag = Watcher.QuitFlag();
+            Directory.CreateDirectory(Path.GetDirectoryName(flag)!);
+            File.WriteAllText(flag, _wowPid == 0 ? "quit" : _wowPid.ToString());
+        }
+        catch
+        {
+            // Quitting still matters more than remembering it.
+        }
+
+        Application.Exit();
+    }
+
+    private void QuitBecauseWowClosed()
+    {
+        if (_quitting)
+        {
+            return;
+        }
+
+        _quitting = true;
+        Application.Exit();
     }
 
     private void Park()
