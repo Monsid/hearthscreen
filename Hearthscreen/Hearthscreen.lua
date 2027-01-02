@@ -1,14 +1,27 @@
 --[[ /hs toggles the video window. The program itself is started from Windows. ]]
 
 local HS = Hearthscreen
-local START_PAGE = "https://cdn.jsdelivr.net/gh/Monsid/hearthscreen@main/web/start.html"
 
 function Hearthscreen_OnCompartmentClick()
   HS.Player.Toggle()
 end
 
+local function ExePath()
+  local src = ""
+  if debug and debug.getinfo then
+    local info = debug.getinfo(1, "S")
+    src = info and info.source or ""
+  end
+  src = src:gsub("^@", ""):gsub("/", "\\")
+  local dir = src:match("^(.-)\\Hearthscreen%.lua$")
+  if dir and dir ~= "" then
+    return dir .. "\\Hearthscreen.exe"
+  end
+  return "Interface\\AddOns\\Hearthscreen\\Hearthscreen.exe"
+end
+
 local function Help()
-  HS.Say("WoW cannot start programs. Double-click Start Hearthscreen in this addon folder once. After that it opens with WoW and quits when WoW quits.")
+  HS.Say("This addon uses an overlay. Blizzard will not open it without you. Run " .. ExePath() .. " once. It starts on its own next time.")
   HS.Say("/hs shows or hides the window. YT, Twitch and Browser open those sites. Paste a link and press Enter.")
   HS.Say("< and > go back and forward. Opacity fades the window.")
   HS.Say("Click lets the video take clicks. Thru passes them into WoW.")
@@ -16,16 +29,15 @@ local function Help()
 end
 
 local prompt
-local linkBox
+local pathBox
 
-local function SelectLink()
-  if not linkBox then
+local function ShowPath()
+  if not pathBox then
     return
   end
-  linkBox:SetText(START_PAGE)
-  linkBox:Show()
-  linkBox:SetFocus()
-  linkBox:HighlightText()
+  pathBox:SetText(ExePath())
+  pathBox:SetFocus()
+  pathBox:HighlightText()
 end
 
 local function EnsurePrompt()
@@ -34,7 +46,7 @@ local function EnsurePrompt()
   end
 
   prompt = CreateFrame("Frame", "HearthscreenStart", UIParent)
-  prompt:SetSize(440, 248)
+  prompt:SetSize(480, 196)
   prompt:SetPoint("CENTER")
   prompt:SetFrameStrata("DIALOG")
   prompt:EnableMouse(true)
@@ -42,7 +54,7 @@ local function EnsurePrompt()
   prompt:RegisterForDrag("LeftButton")
   prompt:SetScript("OnDragStart", prompt.StartMoving)
   prompt:SetScript("OnDragStop", prompt.StopMovingOrSizing)
-  prompt:SetScript("OnShow", SelectLink)
+  prompt:SetScript("OnShow", ShowPath)
   prompt:Hide()
 
   local edge = prompt:CreateTexture(nil, "BACKGROUND")
@@ -56,52 +68,42 @@ local function EnsurePrompt()
   bg:SetColorTexture(0.09, 0.07, 0.04, 0.96)
   bg:SetDrawLayer("BACKGROUND", 1)
 
-  local title = prompt:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
-  title:SetPoint("TOP", 0, -16)
-  title:SetText("WoW cannot start it")
-
   local body = prompt:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
-  body:SetPoint("TOP", 0, -44)
-  body:SetWidth(400)
+  body:SetPoint("TOP", 0, -18)
+  body:SetWidth(440)
   body:SetJustifyH("CENTER")
-  body:SetText("The game blocks that, which is why the chat line did nothing. Double-click Start Hearthscreen in Interface\\AddOns\\Hearthscreen once. After that it opens with WoW.\n\nOr press Ctrl+C and paste this into your browser, then click Open.")
+  body:SetText("This addon uses an overlay, which Blizzard will not allow to open without your input. To continue, please go to this address and run Hearthscreen.exe. Hearthscreen.exe will start up on its own next time.")
 
-  linkBox = CreateFrame("EditBox", nil, prompt)
-  linkBox:SetSize(400, 24)
-  linkBox:SetPoint("BOTTOM", 0, 52)
-  linkBox:SetAutoFocus(false)
-  linkBox:SetFontObject("ChatFontNormal")
-  linkBox:SetTextInsets(8, 8, 0, 0)
-  linkBox:SetScript("OnEscapePressed", function(self)
+  pathBox = CreateFrame("EditBox", nil, prompt)
+  pathBox:SetSize(440, 24)
+  pathBox:SetPoint("BOTTOM", 0, 48)
+  pathBox:SetAutoFocus(false)
+  pathBox:SetFontObject("ChatFontNormal")
+  pathBox:SetTextInsets(8, 8, 0, 0)
+  pathBox:SetScript("OnEscapePressed", function(self)
     self:ClearFocus()
   end)
-  linkBox:SetScript("OnEditFocusGained", function(self)
+  pathBox:SetScript("OnEditFocusGained", function(self)
     self:HighlightText()
   end)
-  linkBox:SetScript("OnMouseUp", function(self)
+  pathBox:SetScript("OnMouseUp", function(self)
     self:HighlightText()
   end)
-  local boxBg = linkBox:CreateTexture(nil, "BACKGROUND")
+  local boxBg = pathBox:CreateTexture(nil, "BACKGROUND")
   boxBg:SetAllPoints()
   boxBg:SetColorTexture(0, 0, 0, 1)
 
-  local again = CreateFrame("Button", nil, prompt, "UIPanelButtonTemplate")
-  again:SetSize(120, 24)
-  again:SetPoint("BOTTOM", -128, 16)
-  again:SetText("Select link")
-  again:SetScript("OnClick", SelectLink)
-
-  local later = CreateFrame("Button", nil, prompt, "UIPanelButtonTemplate")
-  later:SetSize(110, 24)
-  later:SetPoint("BOTTOM", 0, 16)
-  later:SetText("Not now")
-  later:SetScript("OnClick", function()
+  local close = CreateFrame("Button", nil, prompt, "UIPanelButtonTemplate")
+  close:SetSize(110, 24)
+  close:SetPoint("BOTTOM", -64, 14)
+  close:SetText("Close")
+  close:SetScript("OnClick", function()
     prompt:Hide()
   end)
 
   local quiet = CreateFrame("Button", nil, prompt, "UIPanelButtonTemplate")
   quiet:SetSize(120, 24)
-  quiet:SetPoint("BOTTOM", 128, 16)
+  quiet:SetPoint("BOTTOM", 70, 14)
   quiet:SetText("Don't ask")
   quiet:SetScript("OnClick", function()
     HS.DB().quiet = true
@@ -141,7 +143,6 @@ greet:SetScript("OnEvent", function()
     return
   end
   greeted = true
-  HS.Say("Ready. /hs shows the window. Double-click Start Hearthscreen in the addon folder once.")
   if not HS.DB().quiet then
     HS.AskToStart()
   end
