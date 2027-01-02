@@ -933,9 +933,19 @@ internal sealed class OverlayForm : Form
         _wowMisses = 0;
         _wow = wow;
         _wowPid = pid;
-        if (!WowWindow.IsWowForeground(Handle, _wow, _wowPid) || WowWindow.IsIconic(_wow))
+        if (WowWindow.IsIconic(_wow) || !WowWindow.IsOnScreen(_wow, Handle, _loginPopup is { IsHandleCreated: true } ? _loginPopup.Handle : IntPtr.Zero))
         {
             Park();
+            return;
+        }
+
+        if (!WowWindow.IsWowForeground(Handle, _wow, _wowPid))
+        {
+            if (_open && _anchored)
+            {
+                RaiseOverWow(_anchor.X, _anchor.Y, _anchor.Width, _anchor.Height);
+            }
+
             return;
         }
 

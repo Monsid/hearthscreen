@@ -74,6 +74,77 @@ internal static class WowWindow
         return found;
     }
 
+    public static bool IsOnScreen(IntPtr wow, IntPtr ignoreA, IntPtr ignoreB)
+    {
+        if (wow == IntPtr.Zero || !IsWindow(wow) || !IsWindowVisible(wow) || IsIconic(wow) || IsCloaked(wow))
+        {
+            return false;
+        }
+
+        if (!GetWindowRect(wow, out var wowRect))
+        {
+            return false;
+        }
+
+        var width = wowRect.Right - wowRect.Left;
+        var height = wowRect.Bottom - wowRect.Top;
+        if (width < 80 || height < 80 || MonitorFromRect(ref wowRect, 0) == IntPtr.Zero)
+        {
+            return false;
+        }
+
+        var above = new List<Rect>();
+        for (var hwnd = GetTopWindow(IntPtr.Zero); hwnd != IntPtr.Zero; hwnd = GetWindow(hwnd, 2))
+        {
+            if (hwnd == wow)
+            {
+                break;
+            }
+
+            if (hwnd == ignoreA || hwnd == ignoreB || !IsWindowVisible(hwnd) || IsIconic(hwnd) || IsCloaked(hwnd))
+            {
+                continue;
+            }
+
+            if (!GetWindowRect(hwnd, out var rect) || rect.Right <= rect.Left || rect.Bottom <= rect.Top)
+            {
+                continue;
+            }
+
+            above.Add(rect);
+        }
+
+        int[] xs = [wowRect.Left + (width / 6), wowRect.Left + (width / 2), wowRect.Left + (width * 5 / 6)];
+        int[] ys = [wowRect.Top + (height / 6), wowRect.Top + (height / 2), wowRect.Top + (height * 5 / 6)];
+        foreach (var x in xs)
+        {
+            foreach (var y in ys)
+            {
+                var covered = false;
+                foreach (var rect in above)
+                {
+                    if (x >= rect.Left && x < rect.Right && y >= rect.Top && y < rect.Bottom)
+                    {
+                        covered = true;
+                        break;
+                    }
+                }
+
+                if (!covered)
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    private static bool IsCloaked(IntPtr hwnd)
+    {
+        return DwmGetWindowAttribute(hwnd, 14, out var cloaked, sizeof(int)) == 0 && cloaked != 0;
+    }
+
     public static bool IsWowForeground(IntPtr overlay, IntPtr wow, uint wowPid)
     {
         var foreground = GetForegroundWindow();
@@ -167,6 +238,15 @@ internal static class WowWindow
 
     [DllImport("user32.dll")]
     public static extern IntPtr GetAncestor(IntPtr hwnd, uint flags);
+
+    [DllImport("user32.dll")]
+    public static extern IntPtr GetTopWindow(IntPtr hwnd);
+
+    [DllImport("user32.dll")]
+    public static extern IntPtr MonitorFromRect(ref Rect rect, uint flags);
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmGetWindowAttribute(IntPtr hwnd, int attribute, out int value, int size);
 
     [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")]
     public static extern IntPtr GetWindowLongPtr(IntPtr hwnd, int index);
