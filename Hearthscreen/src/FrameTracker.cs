@@ -5,6 +5,12 @@ using System.Text;
 
 namespace Hearthscreen;
 
+internal readonly struct MarkerSignal
+{
+    public bool Open { get; init; }
+    public int Place { get; init; }
+}
+
 internal sealed class TrackedFrame
 {
     public Rectangle Stage { get; init; }
@@ -299,7 +305,7 @@ internal static class FrameTracker
         return new Rectangle(placeX, placeY, Math.Max(1, fitW), Math.Max(1, fitH));
     }
 
-    public static bool? ReadOpen(Bitmap bitmap)
+    public static MarkerSignal? ReadMarker(Bitmap bitmap)
     {
         var data = bitmap.LockBits(new Rectangle(0, 0, bitmap.Width, bitmap.Height), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
         byte[] bytes;
@@ -341,17 +347,17 @@ internal static class FrameTracker
 
         foreach (var pair in rows)
         {
-            var open = MatchRow(bytes, stride, bitmap.Width, bitmap.Height, pair.Key, pair.Value);
-            if (open != null)
+            var signal = MatchRow(bytes, stride, bitmap.Width, bitmap.Height, pair.Key, pair.Value);
+            if (signal != null)
             {
-                return open;
+                return signal;
             }
         }
 
         return null;
     }
 
-    private static bool? MatchRow(byte[] bytes, int stride, int width, int height, int y, List<Point> points)
+    private static MarkerSignal? MatchRow(byte[] bytes, int stride, int width, int height, int y, List<Point> points)
     {
         var blobs = new List<Point>();
         var start = points[0].X;
@@ -439,15 +445,59 @@ internal static class FrameTracker
                 }
             }
 
+            bool? open = null;
             if (white >= 4 && white > dark)
             {
-                return true;
+                open = true;
+            }
+            else if (dark >= 4 && dark > white)
+            {
+                open = false;
             }
 
-            if (dark >= 4 && dark > white)
+            if (open == null)
             {
-                return false;
+                continue;
             }
+
+            var place = 0;
+            var uiX = blobs[i].X - min;
+            var green = 0;
+            var blue = 0;
+            for (var x = uiX - 2; x <= uiX + 2 && x < width; x++)
+            {
+                if (x < 0)
+                {
+                    continue;
+                }
+
+                for (var yy = Math.Max(0, y - 1); yy <= Math.Min(height - 1, y + 1); yy++)
+                {
+                    var p = (yy * stride) + (x * 4);
+                    var r = bytes[p + 2];
+                    var g = bytes[p + 1];
+                    var b = bytes[p];
+                    if (r < 70 && g > 180 && b < 70)
+                    {
+                        green++;
+                    }
+                    else if (r < 70 && g < 70 && b > 180)
+                    {
+                        blue++;
+                    }
+                }
+            }
+
+            if (blue >= 3 && blue > green)
+            {
+                place = 2;
+            }
+            else if (green >= 3 && green > blue)
+            {
+                place = 1;
+            }
+
+            return new MarkerSignal { Open = open.Value, Place = place };
         }
 
         return null;

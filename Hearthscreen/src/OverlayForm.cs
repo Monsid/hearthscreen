@@ -43,6 +43,10 @@ internal sealed class OverlayForm : Form
     private bool _editing = true;
     private bool _open = true;
     private bool? _signal;
+    private int _place;
+    private int _placeSeen = -1;
+    private int _placeHits;
+    private Form? _greet;
     private bool? _seen;
     private int _seenHits;
     private bool _sizing;
@@ -440,72 +444,102 @@ internal sealed class OverlayForm : Form
         if (File.Exists(Path.Combine(folder, "welcome.seen")))
         {
             _welcomeDone = true;
+        }
+    }
+
+    private void PlaceWelcome()
+    {
+        if (_welcomeDone)
+        {
             return;
         }
 
-        _welcome = new Panel { BackColor = Color.FromArgb(28, 22, 14) };
-        _welcome.Paint += (_, e) =>
+        if (_greet == null || _greet.IsDisposed)
         {
-            using var pen = new Pen(Color.FromArgb(224, 176, 74), 2);
-            e.Graphics.DrawRectangle(pen, 1, 1, _welcome.Width - 3, _welcome.Height - 3);
-        };
-        var title = new Label
-        {
-            Text = "Welcome to Hearthscreen",
-            ForeColor = Color.FromArgb(224, 176, 74),
-            BackColor = Color.FromArgb(28, 22, 14),
-            Font = new Font(Font.FontFamily, 13, FontStyle.Bold),
-            AutoSize = false,
-            Bounds = new Rectangle(16, 12, 440, 26),
-        };
-        var body = new Label
-        {
-            ForeColor = Color.FromArgb(240, 220, 170),
-            BackColor = Color.FromArgb(28, 22, 14),
-            AutoSize = false,
-            Bounds = new Rectangle(16, 44, 448, 196),
-            Text =
-                "Hearthscreen opens when WoW opens, and quits when WoW quits.\n" +
-                "/hs, /hearthscreen or /halfscreen shows and hides this window.\n" +
-                "/hs help prints this again in chat.\n\n" +
-                "YT, Twitch and Browser open those sites.\n" +
-                "Paste a link in the address bar and press Enter.\n" +
-                "< and > go back and forward.\n" +
-                "Opacity fades the window.\n" +
-                "Click lets the video take clicks. Thru passes them into WoW.\n" +
-                "Lock keeps the window still. Open lets you move it again.\n" +
-                "Drag the gold bar to move. Drag the edges to resize. X hides it.",
-        };
-        var ok = new Button
-        {
-            Text = "Got it",
-            FlatStyle = FlatStyle.Flat,
-            ForeColor = Color.FromArgb(240, 220, 170),
-            BackColor = Color.FromArgb(48, 36, 16),
-            Bounds = new Rectangle(16, 248, 84, 28),
-        };
-        ok.Click += (_, _) =>
-        {
-            try
+            var folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Hearthscreen");
+            var greet = new Form
             {
-                Directory.CreateDirectory(folder);
-                File.WriteAllText(Path.Combine(folder, "welcome.seen"), "1");
-            }
-            catch
+                FormBorderStyle = FormBorderStyle.None,
+                StartPosition = FormStartPosition.Manual,
+                ShowInTaskbar = false,
+                TopMost = true,
+                BackColor = Color.FromArgb(28, 22, 14),
+                Size = new Size(480, 300),
+            };
+            greet.Paint += (_, e) =>
             {
-                // Still hide it for this run.
-            }
+                using var pen = new Pen(Color.FromArgb(224, 176, 74), 2);
+                e.Graphics.DrawRectangle(pen, 1, 1, greet.Width - 3, greet.Height - 3);
+            };
+            var title = new Label
+            {
+                Text = "Welcome to Hearthscreen",
+                ForeColor = Color.FromArgb(224, 176, 74),
+                BackColor = Color.FromArgb(28, 22, 14),
+                Font = new Font(Font.FontFamily, 13, FontStyle.Bold),
+                AutoSize = false,
+                Bounds = new Rectangle(16, 12, 440, 26),
+            };
+            var body = new Label
+            {
+                ForeColor = Color.FromArgb(240, 220, 170),
+                BackColor = Color.FromArgb(28, 22, 14),
+                AutoSize = false,
+                Bounds = new Rectangle(16, 44, 448, 196),
+                Text =
+                    "Hearthscreen opens when WoW opens, and quits when WoW quits.\n" +
+                    "/hs, /hearthscreen or /halfscreen shows and hides this window.\n" +
+                    "/hs help prints this again in chat.\n\n" +
+                    "YT, Twitch and Browser open those sites.\n" +
+                    "Paste a link in the address bar and press Enter.\n" +
+                    "< and > go back and forward.\n" +
+                    "Opacity fades the window.\n" +
+                    "Click lets the video take clicks. Thru passes them into WoW.\n" +
+                    "Lock keeps the window still. Open lets you move it again.\n" +
+                    "Drag the gold bar to move. Drag the edges to resize. X hides it.",
+            };
+            var ok = new Button
+            {
+                Text = "Got it",
+                FlatStyle = FlatStyle.Flat,
+                ForeColor = Color.FromArgb(240, 220, 170),
+                BackColor = Color.FromArgb(48, 36, 16),
+                Bounds = new Rectangle(16, 252, 84, 28),
+            };
+            ok.Click += (_, _) =>
+            {
+                try
+                {
+                    Directory.CreateDirectory(folder);
+                    File.WriteAllText(Path.Combine(folder, "welcome.seen"), "1");
+                }
+                catch
+                {
+                    // Still hide it for this run.
+                }
 
-            _welcomeDone = true;
-            if (_welcome != null)
+                _welcomeDone = true;
+                greet.Close();
+            };
+            greet.Controls.Add(title);
+            greet.Controls.Add(body);
+            greet.Controls.Add(ok);
+            greet.FormClosed += (_, _) =>
             {
-                _welcome.Visible = false;
-            }
-        };
-        _welcome.Controls.Add(title);
-        _welcome.Controls.Add(body);
-        _welcome.Controls.Add(ok);
-        Controls.Add(_welcome);
+                if (ReferenceEquals(_greet, greet))
+                {
+                    _greet = null;
+                }
+            };
+            _greet = greet;
+            greet.Show(this);
+        }
+
+        _greet.Location = new Point(Left + Math.Max(8, (Width - _greet.Width) / 2), Top + ChromeTop + 18);
+        if (_greet.IsHandleCreated)
+        {
+            WowWindow.SetWindowPos(_greet.Handle, WowWindow.HwndTopmost, 0, 0, 0, 0, WowWindow.SwpNoMove | WowWindow.SwpNoSize | WowWindow.SwpNoActivate);
+        }
     }
 
     private bool HitTest(ref Message m)
@@ -941,7 +975,7 @@ internal sealed class OverlayForm : Form
 
         if (!WowWindow.IsWowForeground(Handle, _wow, _wowPid))
         {
-            if (_open && _anchored)
+            if (_open && _place != 2 && _anchored)
             {
                 RaiseOverWow(_anchor.X, _anchor.Y, _anchor.Width, _anchor.Height);
             }
@@ -959,18 +993,19 @@ internal sealed class OverlayForm : Form
             return;
         }
 
-        bool? open = null;
+        MarkerSignal? signal = null;
         try
         {
-            open = FrameTracker.ReadOpen(_capture!);
+            signal = FrameTracker.ReadMarker(_capture!);
         }
         catch
         {
-            open = null;
+            signal = null;
         }
 
-        if (open != null)
+        if (signal != null)
         {
+            var open = signal.Value.Open;
             if (_seen == open)
             {
                 _seenHits++;
@@ -983,12 +1018,27 @@ internal sealed class OverlayForm : Form
 
             if (_seenHits >= 2 && _signal != open)
             {
-                _open = _signal == null ? open.Value : !_open;
+                _open = _signal == null ? open : !_open;
                 _signal = open;
+            }
+
+            if (_placeSeen == signal.Value.Place)
+            {
+                _placeHits++;
+            }
+            else
+            {
+                _placeSeen = signal.Value.Place;
+                _placeHits = 1;
+            }
+
+            if (_placeHits >= 2)
+            {
+                _place = _placeSeen;
             }
         }
 
-        if (!_open)
+        if (!_open || _place == 2)
         {
             Park();
             return;
@@ -999,27 +1049,53 @@ internal sealed class OverlayForm : Form
             return;
         }
 
-        var screen = WowSize(rect);
+        HoldAnchor(rect);
+        if (_place == 1)
+        {
+            var x = rect.Right - _anchor.Width - 20;
+            var y = _anchor.Y;
+            var minY = rect.Top + 12;
+            var maxY = Math.Max(minY, rect.Bottom - _anchor.Height - 12);
+            if (y < minY)
+            {
+                y = minY;
+            }
+
+            if (y > maxY)
+            {
+                y = maxY;
+            }
+
+            if (x < rect.Left)
+            {
+                x = rect.Left;
+            }
+
+            RaiseOverWow(x, y, _anchor.Width, _anchor.Height);
+            return;
+        }
+
+        RaiseOverWow(_anchor.X, _anchor.Y, _anchor.Width, _anchor.Height);
+    }
+
+    private void HoldAnchor(WowWindow.Rect rect)
+    {
         if (!_anchored)
         {
             var size = StreamSize();
+            var screen = WowSize(rect);
             var x = rect.Left + Math.Max(0, (screen.Width - size.Width) / 2);
             var y = rect.Top + Math.Max(0, (screen.Height - size.Height) / 2);
-            RaiseOverWow(x, y, size.Width, size.Height);
-            _anchored = true;
             _anchor = new Rectangle(x, y, size.Width, size.Height);
             _anchorWow = rect;
+            _anchored = true;
+            return;
         }
-        else
-        {
-            var dx = rect.Left - _anchorWow.Left;
-            var dy = rect.Top - _anchorWow.Top;
-            var x = _anchor.X + dx;
-            var y = _anchor.Y + dy;
-            RaiseOverWow(x, y, _anchor.Width, _anchor.Height);
-            _anchor = new Rectangle(x, y, _anchor.Width, _anchor.Height);
-            _anchorWow = rect;
-        }
+
+        var dx = rect.Left - _anchorWow.Left;
+        var dy = rect.Top - _anchorWow.Top;
+        _anchor = new Rectangle(_anchor.X + dx, _anchor.Y + dy, _anchor.Width, _anchor.Height);
+        _anchorWow = rect;
     }
 
     private static Size WowSize(WowWindow.Rect rect)
@@ -1257,6 +1333,7 @@ internal sealed class OverlayForm : Form
         WowWindow.SetWindowPos(Handle, WowWindow.HwndTopmost, x, y, width, height, WowWindow.SwpNoActivate);
         _lastRect = rect;
         _covering = true;
+        PlaceWelcome();
         if (_loginPopup != null && !_loginPopup.IsDisposed && _loginPopup.IsHandleCreated)
         {
             WowWindow.SetWindowPos(_loginPopup.Handle, WowWindow.HwndTopmost, 0, 0, 0, 0, WowWindow.SwpNoMove | WowWindow.SwpNoSize | WowWindow.SwpNoActivate);

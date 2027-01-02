@@ -68,7 +68,8 @@ local function EnsurePrompt()
   prompt = CreateFrame("Frame", "HearthscreenStart", UIParent)
   prompt:SetSize(760, 196)
   prompt:SetPoint("CENTER")
-  prompt:SetFrameStrata("DIALOG")
+  prompt:SetFrameStrata("FULLSCREEN_DIALOG")
+  prompt:SetFrameLevel(100)
   prompt:EnableMouse(true)
   prompt:SetMovable(true)
   prompt:RegisterForDrag("LeftButton")
@@ -119,6 +120,7 @@ local function EnsurePrompt()
   close:SetPoint("BOTTOM", -64, 14)
   close:SetText("Close")
   close:SetScript("OnClick", function()
+    HS.DB().prompted = true
     prompt:Hide()
   end)
 
@@ -128,6 +130,7 @@ local function EnsurePrompt()
   quiet:SetText("Don't ask")
   quiet:SetScript("OnClick", function()
     HS.DB().quiet = true
+    HS.DB().prompted = true
     prompt:Hide()
   end)
 
@@ -160,11 +163,18 @@ local greeted = false
 local greet = CreateFrame("Frame")
 greet:RegisterEvent("PLAYER_ENTERING_WORLD")
 greet:SetScript("OnEvent", function()
-  if greeted then
+  if greeted or HS.DB().prompted then
+    greeted = true
     return
   end
   greeted = true
-  if not HS.DB().quiet then
+  if C_Timer and C_Timer.After then
+    C_Timer.After(1.5, function()
+      if not HS.DB().prompted then
+        HS.AskToStart()
+      end
+    end)
+  else
     HS.AskToStart()
   end
 end)
