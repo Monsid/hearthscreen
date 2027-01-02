@@ -18,20 +18,7 @@ end
 local prompt
 
 local function Launch()
-  if os and os.execute then
-    pcall(os.execute, 'start "" "hearthscreen://start"')
-  end
-  if type(LaunchURL) == "function" then
-    pcall(LaunchURL, "hearthscreen://start")
-  end
-  if C_ExternalEventURL and type(C_ExternalEventURL.LaunchURL) == "function" then
-    pcall(C_ExternalEventURL.LaunchURL, "hearthscreen://start")
-  end
-  if StaticPopup_Show then
-    StaticPopup_Show("BROWSER_URL", nil, nil, START_PAGE)
-  else
-    HS.Say("|cffE0B15A|Hurl:" .. START_PAGE .. "|h[Click to start Hearthscreen]|h|r")
-  end
+  HS.Say("Click |cffE0B15A|Hurl:" .. START_PAGE .. "|h[Start Hearthscreen]|h|r. WoW will ask, then Windows will ask to open it.")
 end
 
 local function EnsurePrompt()
@@ -69,7 +56,7 @@ local function EnsurePrompt()
   body:SetPoint("TOP", 0, -48)
   body:SetWidth(340)
   body:SetJustifyH("CENTER")
-  body:SetText("Windows will ask to open the Hearthscreen file in this addon folder. Choose Open.")
+  body:SetText("Press Start, then click the gold link in chat. WoW asks first, then Windows opens the file.")
 
   local start = CreateFrame("Button", nil, prompt, "UIPanelButtonTemplate")
   start:SetSize(110, 24)
