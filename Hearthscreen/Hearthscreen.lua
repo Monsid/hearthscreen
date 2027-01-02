@@ -7,11 +7,22 @@ function Hearthscreen_OnCompartmentClick()
 end
 
 local function ExePath()
-  local script_path = debug.getinfo(1, "S").source
+  local script_path
+  if type(debug) == "table" and type(debug.getinfo) == "function" then
+    local ok, info = pcall(debug.getinfo, 1, "S")
+    if ok and type(info) == "table" and type(info.source) == "string" then
+      script_path = info.source
+    end
+  end
+  if not script_path and type(debugstack) == "function" then
+    local stack = debugstack(1, 25, 20) or ""
+    script_path = stack:match("(@?[^%c]-Hearthscreen%.lua)")
+  end
+  script_path = script_path or "Interface\\AddOns\\Hearthscreen\\Hearthscreen.lua"
   if script_path:sub(1, 1) == "@" then
     script_path = script_path:sub(2)
   end
-  local script_dir = script_path:match("(.*[/\\])") or "./"
+  local script_dir = script_path:match("(.*[/\\])") or ".\\"
   script_dir = script_dir:gsub("/", "\\")
   return script_dir .. "Hearthscreen.exe"
 end
@@ -32,8 +43,8 @@ local function ShowPath()
     return
   end
   pathBox:SetText(ExePath())
-  pathBox:SetFocus()
-  pathBox:HighlightText()
+  pathBox:SetTextColor(1, 0.92, 0.7)
+  pathBox:SetCursorPosition(0)
 end
 
 local function EnsurePrompt()
@@ -71,11 +82,12 @@ local function EnsurePrompt()
   body:SetText("This addon uses an overlay, which Blizzard will not allow to open without your input. To continue, please go to this address and run Hearthscreen.exe. Hearthscreen.exe will start up on its own next time.")
 
   pathBox = CreateFrame("EditBox", nil, prompt)
-  pathBox:SetSize(720, 24)
-  pathBox:SetPoint("BOTTOM", 0, 48)
+  pathBox:SetSize(720, 28)
+  pathBox:SetPoint("BOTTOM", 0, 46)
   pathBox:SetAutoFocus(false)
-  pathBox:SetFontObject("ChatFontNormal")
-  pathBox:SetTextInsets(8, 8, 0, 0)
+  pathBox:SetFontObject(GameFontHighlight)
+  pathBox:SetTextColor(1, 0.92, 0.7)
+  pathBox:SetTextInsets(8, 8, 6, 6)
   pathBox:SetScript("OnEscapePressed", function(self)
     self:ClearFocus()
   end)
