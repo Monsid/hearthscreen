@@ -66,7 +66,7 @@ local function EnsurePrompt()
   end
 
   prompt = CreateFrame("Frame", "HearthscreenStart", UIParent)
-  prompt:SetSize(760, 196)
+  prompt:SetSize(760, 248)
   prompt:SetPoint("CENTER")
   prompt:SetFrameStrata("FULLSCREEN_DIALOG")
   prompt:SetFrameLevel(100)
@@ -89,15 +89,25 @@ local function EnsurePrompt()
   bg:SetColorTexture(0.09, 0.07, 0.04, 0.96)
   bg:SetDrawLayer("BACKGROUND", 1)
 
+  local title = prompt:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
+  title:SetPoint("TOP", 0, -16)
+  title:SetText("Hearthscreen")
+  title:SetTextColor(0.94, 0.76, 0.38)
+
+  local rule = prompt:CreateTexture(nil, "ARTWORK")
+  rule:SetPoint("TOP", title, "BOTTOM", 0, -8)
+  rule:SetSize(180, 1)
+  rule:SetColorTexture(0.78, 0.62, 0.29, 0.95)
+
   local body = prompt:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
-  body:SetPoint("TOP", 0, -18)
-  body:SetWidth(720)
+  body:SetPoint("TOP", rule, "BOTTOM", 0, -12)
+  body:SetWidth(700)
   body:SetJustifyH("CENTER")
-  body:SetText("This addon uses an overlay, which Blizzard will not allow to open without your input. To continue, please go to this address and run Hearthscreen.exe. Hearthscreen.exe will start up on its own next time.")
+  body:SetText("Blizzard will not start the overlay for you. Run Hearthscreen.exe from this folder once. It starts on its own next time. When it is running, the video window opens for you. Type /hs if you do not see it.")
 
   pathBox = CreateFrame("EditBox", nil, prompt)
   pathBox:SetSize(720, 28)
-  pathBox:SetPoint("BOTTOM", 0, 46)
+  pathBox:SetPoint("BOTTOM", 0, 48)
   pathBox:SetAutoFocus(false)
   pathBox:SetFontObject(GameFontHighlight)
   pathBox:SetTextColor(1, 0.92, 0.7)
@@ -138,6 +148,7 @@ local function EnsurePrompt()
 end
 
 function HS.AskToStart()
+  HS.Player.Show()
   EnsurePrompt():Show()
 end
 
