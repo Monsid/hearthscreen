@@ -6,13 +6,19 @@ function Hearthscreen_OnCompartmentClick()
   HS.Player.Toggle()
 end
 
-local function ScriptFile(blob)
-  if type(blob) ~= "string" or blob == "" then
-    return nil
+local function GameFolder()
+  local id = WOW_PROJECT_ID
+  local _, _, _, interfaceVersion = GetBuildInfo()
+  if id == (WOW_PROJECT_CAMELOT or 18) or interfaceVersion == 16001 then
+    return "_forever_"
   end
-  blob = blob:gsub("/", "\\")
-  return blob:match("(%a:\\.-\\Interface\\AddOns\\Hearthscreen\\Hearthscreen%.lua)")
-    or blob:match("(Interface\\AddOns\\Hearthscreen\\Hearthscreen%.lua)")
+  if WOW_PROJECT_MAINLINE and id == WOW_PROJECT_MAINLINE then
+    return "_retail_"
+  end
+  if WOW_PROJECT_CLASSIC and id == WOW_PROJECT_CLASSIC then
+    return "_classic_era_"
+  end
+  return "_classic_"
 end
 
 local function ExePath()
@@ -26,9 +32,12 @@ local function ExePath()
   if type(debugstack) == "function" then
     blob = blob .. (debugstack(1, 25, 20) or "")
   end
-  local script_path = ScriptFile(blob) or "Interface\\AddOns\\Hearthscreen\\Hearthscreen.lua"
-  local script_dir = script_path:match("^(.*\\)") or "Interface\\AddOns\\Hearthscreen\\"
-  return script_dir .. "Hearthscreen.exe"
+  blob = blob:gsub("/", "\\")
+  local leaked = blob:match("(%a:\\.-\\Interface\\AddOns\\Hearthscreen)\\")
+  if leaked then
+    return leaked .. "\\Hearthscreen.exe"
+  end
+  return "C:\\Program Files (x86)\\World of Warcraft\\" .. GameFolder() .. "\\Interface\\AddOns\\Hearthscreen\\Hearthscreen.exe"
 end
 
 local function Help()
