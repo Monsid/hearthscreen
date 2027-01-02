@@ -458,46 +458,17 @@ local function Build()
   end
 end
 
-function HS.Player.SetLocked(value)
-  Build()
-  SetLocked(value)
+function HS.Player.SetLocked()
 end
 
-function HS.Player.SetLink(text)
-  Build()
-  local _, id = HS.ParseLink(text or "")
-  if not id then
-    HS.Say("paste a YouTube link.")
-    return
-  end
-  HS.DB().video = id
-  Paint(id)
-  stageText:SetText("")
-  frame:Show()
+function HS.Player.SetLink()
 end
 
 function HS.Player.Show()
-  Build()
-  ApplySize()
-  Paint(HS.DB().video)
-  if HS.DB().video then
-    stageText:SetText("")
-  end
-  frame:Show()
-  frame:Raise()
 end
 
 function HS.Player.Hide()
-  if frame then
-    frame:Hide()
-  end
 end
 
 function HS.Player.Toggle()
-  Build()
-  if frame:IsShown() then
-    frame:Hide()
-  else
-    HS.Player.Show()
-  end
 end

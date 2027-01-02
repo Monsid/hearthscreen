@@ -1,36 +1,13 @@
---[[ /hs, /hearthscreen, and /halfscreen open the half-screen embed. ]]
+--[[ The video window has the link, fade, and lock. This file only keeps the slash names from erroring. ]]
 
 local HS = Hearthscreen
 
 function Hearthscreen_OnCompartmentClick()
-  HS.Player.Toggle()
+  HS.Say("The link, fade, and lock are on the bar above the video.")
 end
 
-local function HandleSlash(msg)
-  msg = HS.Trim(msg or "")
-  local command = msg:lower()
-  if command == "" or command == "show" or command == "toggle" then
-    HS.Player.Toggle()
-    return
-  end
-  if command == "hide" then
-    HS.Player.Hide()
-    return
-  end
-  if command == "lock" then
-    HS.Player.Show()
-    HS.Player.SetLocked(true)
-    HS.Say("Locked.")
-    return
-  end
-  if command == "unlock" then
-    HS.Player.Show()
-    HS.Player.SetLocked(false)
-    HS.Say("Unlocked. Drag the video window, or pull its edges. Click outside the bar to lock.")
-    return
-  end
-  HS.Player.Show()
-  HS.Player.SetLink(msg)
+local function HandleSlash()
+  HS.Say("The link, fade, and lock are on the bar above the video.")
 end
 
 SLASH_HEARTHSCREEN1 = "/hs"
@@ -45,8 +22,4 @@ events:SetScript("OnEvent", function(_, _, name)
     return
   end
   HS.DB()
-  if not HearthscreenDB.welcomed then
-    HearthscreenDB.welcomed = true
-    HS.Say("/hs opens the screen. /hs and a YouTube link plays it there.")
-  end
 end)

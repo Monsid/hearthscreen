@@ -25,11 +25,16 @@ internal sealed class OverlayForm : Form
     private Rectangle _anchor;
     private WowWindow.Rect _anchorWow;
     private int _alphaPct = -1;
-    private bool _editing;
+    private bool _editing = true;
     private bool _sizing;
     private double _aspect = 16.0 / 9.0;
-    private const int ChromeTop = 28;
+    private const int ChromeTop = 40;
     private const int ChromeEdge = 6;
+    private readonly Panel _bar = new() { BackColor = Color.FromArgb(28, 22, 14) };
+    private readonly Panel _grip = new() { Cursor = Cursors.SizeAll, BackColor = Color.FromArgb(224, 176, 74) };
+    private readonly TextBox _link = new() { BorderStyle = BorderStyle.FixedSingle, PlaceholderText = "YouTube link" };
+    private readonly TrackBar _fade = new() { Minimum = 25, Maximum = 100, Value = 100, TickFrequency = 25, SmallChange = 5, LargeChange = 10, AutoSize = false };
+    private readonly Button _lock = new() { Text = "Lock", FlatStyle = FlatStyle.Flat };
 
     public OverlayForm(string initialLink)
     {
@@ -39,9 +44,37 @@ internal sealed class OverlayForm : Form
         StartPosition = FormStartPosition.Manual;
         BackColor = Color.FromArgb(20, 16, 10);
         AutoScaleMode = AutoScaleMode.None;
-        ClientSize = new Size(960, 28 + 6 + 540);
+        ClientSize = new Size(960, 40 + 6 + 540);
+        Controls.Add(_bar);
         Controls.Add(_video);
         _video.Dock = DockStyle.None;
+        _bar.Controls.Add(_grip);
+        _bar.Controls.Add(_link);
+        _bar.Controls.Add(_fade);
+        _bar.Controls.Add(_lock);
+        _link.KeyDown += (_, e) =>
+        {
+            if (e.KeyCode != Keys.Enter)
+            {
+                return;
+            }
+
+            e.SuppressKeyPress = true;
+            SubmitLink();
+        };
+        _fade.ValueChanged += (_, _) => ApplyAlpha(_fade.Value);
+        _lock.Click += (_, _) =>
+        {
+            _editing = !_editing;
+            _lock.Text = _editing ? "Lock" : "Open";
+        };
+        _grip.MouseDown += (_, e) => DragWindow(e);
+        _bar.MouseDown += (_, e) => DragWindow(e);
+        _link.BackColor = Color.FromArgb(12, 10, 8);
+        _link.ForeColor = Color.FromArgb(240, 220, 170);
+        _lock.ForeColor = Color.FromArgb(240, 220, 170);
+        _lock.BackColor = Color.FromArgb(48, 36, 16);
+        _fade.BackColor = Color.FromArgb(28, 22, 14);
         Resize += (_, _) => LayoutStreamer();
         LayoutStreamer();
 
@@ -49,6 +82,7 @@ internal sealed class OverlayForm : Form
         if (id != null)
         {
             _pendingId = id;
+            _link.Text = id;
         }
 
         _follow.Tick += (_, _) => FollowWow();
@@ -86,14 +120,39 @@ internal sealed class OverlayForm : Form
 
     protected override void OnPaint(PaintEventArgs e)
     {
-        TextRenderer.DrawText(
-            e.Graphics,
-            _editing ? "Drag here, or pull an edge" : "Hearthscreen",
-            Font,
-            new Rectangle(10, 4, Math.Max(20, ClientSize.Width - 16), 22),
-            Color.FromArgb(240, 210, 140),
-            TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
     }
+
+    private void SubmitLink()
+    {
+        var id = ParseId(_link.Text);
+        if (id == null)
+        {
+            return;
+        }
+
+        _pendingId = id;
+        _candidate = id;
+        _candidateHits = 2;
+        ShowPlayer();
+        _ = LoadAspect(id);
+    }
+
+    private void DragWindow(MouseEventArgs e)
+    {
+        if (!_editing || e.Button != MouseButtons.Left)
+        {
+            return;
+        }
+
+        ReleaseCapture();
+        SendMessage(Handle, 0xA1, 2, 0);
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool ReleaseCapture();
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern IntPtr SendMessage(IntPtr hWnd, int msg, int wParam, int lParam);
 
     protected override void WndProc(ref Message m)
     {
@@ -129,12 +188,16 @@ internal sealed class OverlayForm : Form
             return;
         }
 
+        _bar.Bounds = new Rectangle(ChromeEdge, 0, Math.Max(10, ClientSize.Width - (ChromeEdge * 2)), ChromeTop);
+        _grip.Bounds = new Rectangle(0, 0, 12, _bar.Height);
+        _lock.Bounds = new Rectangle(_bar.Width - 74, 6, 68, _bar.Height - 12);
+        _fade.Bounds = new Rectangle(_lock.Left - 118, 8, 110, _bar.Height - 14);
+        _link.Bounds = new Rectangle(16, 8, Math.Max(40, _fade.Left - 22), _bar.Height - 16);
         _video.Bounds = new Rectangle(
             ChromeEdge,
             ChromeTop,
             Math.Max(10, ClientSize.Width - (ChromeEdge * 2)),
             Math.Max(10, ClientSize.Height - ChromeTop - ChromeEdge));
-        Invalidate();
     }
 
     private bool HitTest(ref Message m)
@@ -407,21 +470,8 @@ internal sealed class OverlayForm : Form
             return;
         }
 
-        if (!Grab(rect))
-        {
-            return;
-        }
-
-        var editing = FrameTracker.IsEditing(_capture!);
-        if (editing != _editing)
-        {
-            _editing = editing;
-            Invalidate();
-        }
-
         if (_sizing)
         {
-            ReadLink();
             return;
         }
 
@@ -446,9 +496,6 @@ internal sealed class OverlayForm : Form
             _anchor = new Rectangle(x, y, _anchor.Width, _anchor.Height);
             _anchorWow = rect;
         }
-
-        _misses = 0;
-        ReadLink();
     }
 
     private static Size WowSize(WowWindow.Rect rect)

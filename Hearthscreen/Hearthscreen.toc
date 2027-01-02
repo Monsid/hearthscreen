@@ -1,6 +1,6 @@
 ## Interface: 120107, 16001
 ## Title: |cffE0B15AHearthscreen|r
-## Notes: Half-screen embed. The video plays in Hearthscreen.exe over this window.
+## Notes: Plays a video over WoW. The link, fade, and lock are on the video window.
 ## Author: Monsid
 ## Version: 2.0.0
 ## SavedVariables: HearthscreenDB
