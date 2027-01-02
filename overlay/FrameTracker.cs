@@ -299,6 +299,175 @@ internal static class FrameTracker
         return new Rectangle(placeX, placeY, Math.Max(1, fitW), Math.Max(1, fitH));
     }
 
+    public static bool? ReadOpen(Bitmap bitmap)
+    {
+        var data = bitmap.LockBits(new Rectangle(0, 0, bitmap.Width, bitmap.Height), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+        byte[] bytes;
+        int stride;
+        try
+        {
+            stride = data.Stride;
+            bytes = new byte[stride * bitmap.Height];
+            Marshal.Copy(data.Scan0, bytes, 0, bytes.Length);
+        }
+        finally
+        {
+            bitmap.UnlockBits(data);
+        }
+
+        var rows = new Dictionary<int, List<Point>>();
+        for (var y = 0; y < bitmap.Height; y++)
+        {
+            var row = y * stride;
+            List<Point>? marks = null;
+            for (var x = 0; x < bitmap.Width; x++)
+            {
+                var i = row + (x * 4);
+                var kind = Hue(bytes[i + 2], bytes[i + 1], bytes[i]);
+                if (kind == 0)
+                {
+                    continue;
+                }
+
+                marks ??= new List<Point>();
+                marks.Add(new Point(x, kind));
+            }
+
+            if (marks != null && marks.Count >= 8)
+            {
+                rows[y] = marks;
+            }
+        }
+
+        foreach (var pair in rows)
+        {
+            var open = MatchRow(bytes, stride, bitmap.Width, bitmap.Height, pair.Key, pair.Value);
+            if (open != null)
+            {
+                return open;
+            }
+        }
+
+        return null;
+    }
+
+    private static bool? MatchRow(byte[] bytes, int stride, int width, int height, int y, List<Point> points)
+    {
+        var blobs = new List<Point>();
+        var start = points[0].X;
+        var kind = points[0].Y;
+        var last = points[0].X;
+        var count = 1;
+        for (var i = 1; i < points.Count; i++)
+        {
+            var point = points[i];
+            if (point.X - last <= 2 && point.Y == kind)
+            {
+                last = point.X;
+                count++;
+                continue;
+            }
+
+            if (count >= 2)
+            {
+                blobs.Add(new Point((start + last) / 2, kind));
+            }
+
+            start = point.X;
+            last = point.X;
+            kind = point.Y;
+            count = 1;
+        }
+
+        if (count >= 2)
+        {
+            blobs.Add(new Point((start + last) / 2, kind));
+        }
+
+        for (var i = 0; i + 5 < blobs.Count; i++)
+        {
+            if (blobs[i].Y != 1 || blobs[i + 1].Y != 2 || blobs[i + 2].Y != 1
+                || blobs[i + 3].Y != 2 || blobs[i + 4].Y != 1 || blobs[i + 5].Y != 2)
+            {
+                continue;
+            }
+
+            var min = int.MaxValue;
+            var max = 0;
+            for (var g = 0; g < 5; g++)
+            {
+                var gap = blobs[i + g + 1].X - blobs[i + g].X;
+                if (gap < min)
+                {
+                    min = gap;
+                }
+
+                if (gap > max)
+                {
+                    max = gap;
+                }
+            }
+
+            if (min < 3 || max > min * 3)
+            {
+                continue;
+            }
+
+            var sampleX = blobs[i + 5].X + min;
+            var white = 0;
+            var dark = 0;
+            for (var x = sampleX - 2; x <= sampleX + 2 && x < width; x++)
+            {
+                if (x < 0)
+                {
+                    continue;
+                }
+                for (var yy = Math.Max(0, y - 1); yy <= Math.Min(height - 1, y + 1); yy++)
+                {
+                    var p = (yy * stride) + (x * 4);
+                    var r = bytes[p + 2];
+                    var g = bytes[p + 1];
+                    var b = bytes[p];
+                    if (r > 210 && g > 210 && b > 210)
+                    {
+                        white++;
+                    }
+                    else if (r < 45 && g < 45 && b < 45)
+                    {
+                        dark++;
+                    }
+                }
+            }
+
+            if (white >= 4 && white > dark)
+            {
+                return true;
+            }
+
+            if (dark >= 4 && dark > white)
+            {
+                return false;
+            }
+        }
+
+        return null;
+    }
+
+    private static int Hue(byte r, byte g, byte b)
+    {
+        if (r > 200 && g < 70 && b < 70)
+        {
+            return 1;
+        }
+
+        if (r < 70 && g > 200 && b > 200)
+        {
+            return 2;
+        }
+
+        return 0;
+    }
+
     private static int TickRow(List<Point> points, int left, int right)
     {
         var ys = new List<int>();

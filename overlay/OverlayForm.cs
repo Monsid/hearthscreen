@@ -26,6 +26,7 @@ internal sealed class OverlayForm : Form
     private WowWindow.Rect _anchorWow;
     private int _alphaPct = -1;
     private bool _editing = true;
+    private bool _open = true;
     private bool _sizing;
     private double _aspect = 16.0 / 9.0;
     private const int ChromeTop = 40;
@@ -467,6 +468,36 @@ internal sealed class OverlayForm : Form
 
         if (!WowWindow.GetWindowRect(_wow, out var rect))
         {
+            return;
+        }
+
+        if (!Grab(rect))
+        {
+            return;
+        }
+
+        bool? open = null;
+        try
+        {
+            open = FrameTracker.ReadOpen(_capture!);
+        }
+        catch
+        {
+            open = null;
+        }
+
+        if (open == false)
+        {
+            _open = false;
+        }
+        else if (open == true)
+        {
+            _open = true;
+        }
+
+        if (!_open)
+        {
+            Park();
             return;
         }
 
