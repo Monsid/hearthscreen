@@ -6,18 +6,38 @@ function Hearthscreen_OnCompartmentClick()
   HS.Player.Toggle()
 end
 
+local function GameFolder()
+  local id = WOW_PROJECT_ID
+  local _, _, _, interfaceVersion = GetBuildInfo()
+  if id == (WOW_PROJECT_CAMELOT or 18) or interfaceVersion == 16001 then
+    return "_forever_"
+  end
+  if WOW_PROJECT_MAINLINE and id == WOW_PROJECT_MAINLINE then
+    return "_retail_"
+  end
+  if WOW_PROJECT_CLASSIC and id == WOW_PROJECT_CLASSIC then
+    return "_classic_era_"
+  end
+  return "_classic_"
+end
+
 local function ExePath()
-  local src = ""
+  local blob = ""
   if debug and debug.getinfo then
-    local info = debug.getinfo(1, "S")
-    src = info and info.source or ""
+    local ok, info = pcall(debug.getinfo, 1, "S")
+    if ok and type(info) == "table" then
+      blob = (info.source or "") .. "\n" .. (info.short_src or "")
+    end
   end
-  src = src:gsub("^@", ""):gsub("/", "\\")
-  local dir = src:match("^(.-)\\Hearthscreen%.lua$")
-  if dir and dir ~= "" then
-    return dir .. "\\Hearthscreen.exe"
+  if debugstack then
+    blob = blob .. "\n" .. (debugstack(0, 30, 20) or "")
   end
-  return "Interface\\AddOns\\Hearthscreen\\Hearthscreen.exe"
+  blob = blob:gsub("/", "\\")
+  local root = blob:match("(%a:\\.-)\\Interface\\AddOns\\")
+  if root then
+    return root .. "\\Interface\\AddOns\\Hearthscreen\\Hearthscreen.exe"
+  end
+  return "C:\\Program Files (x86)\\World of Warcraft\\" .. GameFolder() .. "\\Interface\\AddOns\\Hearthscreen\\Hearthscreen.exe"
 end
 
 local function Help()
@@ -46,7 +66,7 @@ local function EnsurePrompt()
   end
 
   prompt = CreateFrame("Frame", "HearthscreenStart", UIParent)
-  prompt:SetSize(480, 196)
+  prompt:SetSize(760, 196)
   prompt:SetPoint("CENTER")
   prompt:SetFrameStrata("DIALOG")
   prompt:EnableMouse(true)
@@ -70,12 +90,12 @@ local function EnsurePrompt()
 
   local body = prompt:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
   body:SetPoint("TOP", 0, -18)
-  body:SetWidth(440)
+  body:SetWidth(720)
   body:SetJustifyH("CENTER")
   body:SetText("This addon uses an overlay, which Blizzard will not allow to open without your input. To continue, please go to this address and run Hearthscreen.exe. Hearthscreen.exe will start up on its own next time.")
 
   pathBox = CreateFrame("EditBox", nil, prompt)
-  pathBox:SetSize(440, 24)
+  pathBox:SetSize(720, 24)
   pathBox:SetPoint("BOTTOM", 0, 48)
   pathBox:SetAutoFocus(false)
   pathBox:SetFontObject("ChatFontNormal")
