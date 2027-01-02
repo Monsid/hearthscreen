@@ -6,38 +6,14 @@ function Hearthscreen_OnCompartmentClick()
   HS.Player.Toggle()
 end
 
-local function GameFolder()
-  local id = WOW_PROJECT_ID
-  local _, _, _, interfaceVersion = GetBuildInfo()
-  if id == (WOW_PROJECT_CAMELOT or 18) or interfaceVersion == 16001 then
-    return "_forever_"
-  end
-  if WOW_PROJECT_MAINLINE and id == WOW_PROJECT_MAINLINE then
-    return "_retail_"
-  end
-  if WOW_PROJECT_CLASSIC and id == WOW_PROJECT_CLASSIC then
-    return "_classic_era_"
-  end
-  return "_classic_"
-end
-
 local function ExePath()
-  local blob = ""
-  if debug and debug.getinfo then
-    local ok, info = pcall(debug.getinfo, 1, "S")
-    if ok and type(info) == "table" then
-      blob = (info.source or "") .. "\n" .. (info.short_src or "")
-    end
+  local script_path = debug.getinfo(1, "S").source
+  if script_path:sub(1, 1) == "@" then
+    script_path = script_path:sub(2)
   end
-  if debugstack then
-    blob = blob .. "\n" .. (debugstack(0, 30, 20) or "")
-  end
-  blob = blob:gsub("/", "\\")
-  local root = blob:match("(%a:\\.-)\\Interface\\AddOns\\")
-  if root then
-    return root .. "\\Interface\\AddOns\\Hearthscreen\\Hearthscreen.exe"
-  end
-  return "C:\\Program Files (x86)\\World of Warcraft\\" .. GameFolder() .. "\\Interface\\AddOns\\Hearthscreen\\Hearthscreen.exe"
+  local script_dir = script_path:match("(.*[/\\])") or "./"
+  script_dir = script_dir:gsub("/", "\\")
+  return script_dir .. "Hearthscreen.exe"
 end
 
 local function Help()
