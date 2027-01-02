@@ -40,6 +40,9 @@ internal sealed class OverlayForm : Form
     private readonly TrackBar _fade = new() { Minimum = 25, Maximum = 100, Value = 100, TickFrequency = 25, SmallChange = 5, LargeChange = 10, AutoSize = false };
     private readonly Button _lock = new() { Text = "Lock", FlatStyle = FlatStyle.Flat };
     private readonly Button _close = new() { Text = "X", FlatStyle = FlatStyle.Flat };
+    private readonly Button _youtube = new() { Text = "YT", FlatStyle = FlatStyle.Flat };
+    private readonly Button _twitch = new() { Text = "Twitch", FlatStyle = FlatStyle.Flat };
+    private string? _pendingBrowse;
 
     public OverlayForm(string initialLink)
     {
@@ -54,6 +57,8 @@ internal sealed class OverlayForm : Form
         Controls.Add(_video);
         _video.Dock = DockStyle.None;
         _bar.Controls.Add(_grip);
+        _bar.Controls.Add(_youtube);
+        _bar.Controls.Add(_twitch);
         _bar.Controls.Add(_link);
         _bar.Controls.Add(_fade);
         _bar.Controls.Add(_lock);
@@ -79,6 +84,8 @@ internal sealed class OverlayForm : Form
             _open = false;
             Park();
         };
+        _youtube.Click += (_, _) => Browse("https://www.youtube.com/");
+        _twitch.Click += (_, _) => Browse("https://www.twitch.tv/");
         _grip.MouseDown += (_, e) => DragWindow(e);
         _bar.MouseDown += (_, e) => DragWindow(e);
         _link.BackColor = Color.FromArgb(12, 10, 8);
@@ -87,6 +94,10 @@ internal sealed class OverlayForm : Form
         _lock.BackColor = Color.FromArgb(48, 36, 16);
         _close.ForeColor = Color.FromArgb(240, 210, 160);
         _close.BackColor = Color.FromArgb(48, 28, 16);
+        _youtube.ForeColor = Color.FromArgb(240, 220, 170);
+        _youtube.BackColor = Color.FromArgb(48, 36, 16);
+        _twitch.ForeColor = Color.FromArgb(200, 170, 255);
+        _twitch.BackColor = Color.FromArgb(36, 24, 58);
         _fade.BackColor = Color.FromArgb(28, 22, 14);
         Resize += (_, _) => LayoutStreamer();
         LayoutStreamer();
@@ -137,17 +148,62 @@ internal sealed class OverlayForm : Form
 
     private void SubmitLink()
     {
-        var id = ParseId(_link.Text);
+        var text = _link.Text.Trim();
+        var site = BrowseTarget(text);
+        if (site != null)
+        {
+            Browse(site);
+            return;
+        }
+
+        var id = ParseId(text);
         if (id == null)
         {
             return;
         }
 
+        _pendingBrowse = null;
         _pendingId = id;
         _candidate = id;
         _candidateHits = 2;
         ShowPlayer();
         _ = LoadAspect(id);
+    }
+
+    private void Browse(string url)
+    {
+        _pendingId = null;
+        _playingId = null;
+        _playerReady = false;
+        if (_webReady && _video.CoreWebView2 != null)
+        {
+            _pendingBrowse = null;
+            _video.CoreWebView2.Navigate(url);
+            return;
+        }
+
+        _pendingBrowse = url;
+    }
+
+    private static string? BrowseTarget(string text)
+    {
+        var lower = text.Trim().ToLowerInvariant();
+        if (lower is "yt" or "youtube" or "youtube.com" or "www.youtube.com" or "https://youtube.com" or "https://youtube.com/" or "https://www.youtube.com" or "https://www.youtube.com/")
+        {
+            return "https://www.youtube.com/";
+        }
+
+        if (lower is "twitch" or "twitch.tv" or "www.twitch.tv" or "https://twitch.tv" or "https://twitch.tv/" or "https://www.twitch.tv" or "https://www.twitch.tv/")
+        {
+            return "https://www.twitch.tv/";
+        }
+
+        if (lower.Contains("twitch.tv/") && !lower.Contains(' '))
+        {
+            return lower.StartsWith("http", StringComparison.Ordinal) ? text.Trim() : "https://" + text.Trim().TrimStart('/');
+        }
+
+        return null;
     }
 
     private void DragWindow(MouseEventArgs e)
@@ -203,10 +259,12 @@ internal sealed class OverlayForm : Form
 
         _bar.Bounds = new Rectangle(ChromeEdge, 0, Math.Max(10, ClientSize.Width - (ChromeEdge * 2)), ChromeTop);
         _grip.Bounds = new Rectangle(0, 0, 12, _bar.Height);
+        _youtube.Bounds = new Rectangle(16, 6, 36, _bar.Height - 12);
+        _twitch.Bounds = new Rectangle(56, 6, 62, _bar.Height - 12);
         _close.Bounds = new Rectangle(_bar.Width - 34, 6, 28, _bar.Height - 12);
         _lock.Bounds = new Rectangle(_close.Left - 74, 6, 68, _bar.Height - 12);
         _fade.Bounds = new Rectangle(_lock.Left - 118, 8, 110, _bar.Height - 14);
-        _link.Bounds = new Rectangle(16, 8, Math.Max(40, _fade.Left - 22), _bar.Height - 16);
+        _link.Bounds = new Rectangle(124, 8, Math.Max(40, _fade.Left - 130), _bar.Height - 16);
         _video.Bounds = new Rectangle(
             ChromeEdge,
             ChromeTop,
@@ -434,12 +492,12 @@ internal sealed class OverlayForm : Form
             {
                 e.Handled = true;
                 var uri = e.Uri;
-                BeginInvoke(() => PlayInside(uri));
+                BeginInvoke(() => OpenHere(uri));
             };
             core.NavigationStarting += (_, e) =>
             {
                 var uri = e.Uri ?? "";
-                if (uri.StartsWith("https://hearthscreen.app/", StringComparison.OrdinalIgnoreCase))
+                if (uri.StartsWith("https://hearthscreen.app/", StringComparison.OrdinalIgnoreCase) || IsWatchSite(uri))
                 {
                     return;
                 }
@@ -449,6 +507,12 @@ internal sealed class OverlayForm : Form
             };
             core.FrameNavigationStarting += (_, e) =>
             {
+                var top = _video.CoreWebView2?.Source ?? "";
+                if (!top.StartsWith("https://hearthscreen.app/", StringComparison.OrdinalIgnoreCase))
+                {
+                    return;
+                }
+
                 var uri = e.Uri ?? "";
                 if (uri.Contains("/embed/", StringComparison.OrdinalIgnoreCase)
                     || uri.Contains("hearthscreen.app", StringComparison.OrdinalIgnoreCase)
@@ -486,7 +550,13 @@ internal sealed class OverlayForm : Form
                 }
             };
             _webReady = true;
-            if (_pendingId != null)
+            if (_pendingBrowse != null)
+            {
+                var url = _pendingBrowse;
+                _pendingBrowse = null;
+                core.Navigate(url);
+            }
+            else if (_pendingId != null)
             {
                 ShowPlayer();
             }
@@ -744,6 +814,42 @@ internal sealed class OverlayForm : Form
         WowWindow.SetWindowPos(Handle, WowWindow.HwndTopmost, x, y, width, height, WowWindow.SwpNoActivate);
         _lastRect = rect;
         _covering = true;
+    }
+
+    private void OpenHere(string? uri)
+    {
+        if (string.IsNullOrWhiteSpace(uri))
+        {
+            return;
+        }
+
+        if (IsWatchSite(uri) && _video.CoreWebView2 != null)
+        {
+            _pendingId = null;
+            _playingId = null;
+            _playerReady = false;
+            _video.CoreWebView2.Navigate(uri);
+            return;
+        }
+
+        PlayInside(uri);
+    }
+
+    private static bool IsWatchSite(string uri)
+    {
+        if (!Uri.TryCreate(uri, UriKind.Absolute, out var parsed))
+        {
+            return false;
+        }
+
+        var host = parsed.Host.ToLowerInvariant();
+        return host is "youtube.com" or "youtu.be" or "accounts.google.com" or "google.com"
+            || host.EndsWith(".youtube.com", StringComparison.Ordinal)
+            || host.EndsWith(".youtu.be", StringComparison.Ordinal)
+            || host is "twitch.tv"
+            || host.EndsWith(".twitch.tv", StringComparison.Ordinal)
+            || host.EndsWith(".ttvnw.net", StringComparison.Ordinal)
+            || host.EndsWith(".jtvnw.net", StringComparison.Ordinal);
     }
 
     private void PlayInside(string? uri)
