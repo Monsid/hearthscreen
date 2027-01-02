@@ -27,6 +27,9 @@ internal sealed class OverlayForm : Form
     private int _alphaPct = -1;
     private bool _editing = true;
     private bool _open = true;
+    private bool? _signal;
+    private bool? _seen;
+    private int _seenHits;
     private bool _sizing;
     private double _aspect = 16.0 / 9.0;
     private const int ChromeTop = 40;
@@ -36,6 +39,7 @@ internal sealed class OverlayForm : Form
     private readonly TextBox _link = new() { BorderStyle = BorderStyle.FixedSingle, PlaceholderText = "YouTube link" };
     private readonly TrackBar _fade = new() { Minimum = 25, Maximum = 100, Value = 100, TickFrequency = 25, SmallChange = 5, LargeChange = 10, AutoSize = false };
     private readonly Button _lock = new() { Text = "Lock", FlatStyle = FlatStyle.Flat };
+    private readonly Button _close = new() { Text = "X", FlatStyle = FlatStyle.Flat };
 
     public OverlayForm(string initialLink)
     {
@@ -53,6 +57,7 @@ internal sealed class OverlayForm : Form
         _bar.Controls.Add(_link);
         _bar.Controls.Add(_fade);
         _bar.Controls.Add(_lock);
+        _bar.Controls.Add(_close);
         _link.KeyDown += (_, e) =>
         {
             if (e.KeyCode != Keys.Enter)
@@ -69,12 +74,19 @@ internal sealed class OverlayForm : Form
             _editing = !_editing;
             _lock.Text = _editing ? "Lock" : "Open";
         };
+        _close.Click += (_, _) =>
+        {
+            _open = false;
+            Park();
+        };
         _grip.MouseDown += (_, e) => DragWindow(e);
         _bar.MouseDown += (_, e) => DragWindow(e);
         _link.BackColor = Color.FromArgb(12, 10, 8);
         _link.ForeColor = Color.FromArgb(240, 220, 170);
         _lock.ForeColor = Color.FromArgb(240, 220, 170);
         _lock.BackColor = Color.FromArgb(48, 36, 16);
+        _close.ForeColor = Color.FromArgb(240, 210, 160);
+        _close.BackColor = Color.FromArgb(48, 28, 16);
         _fade.BackColor = Color.FromArgb(28, 22, 14);
         Resize += (_, _) => LayoutStreamer();
         LayoutStreamer();
@@ -191,7 +203,8 @@ internal sealed class OverlayForm : Form
 
         _bar.Bounds = new Rectangle(ChromeEdge, 0, Math.Max(10, ClientSize.Width - (ChromeEdge * 2)), ChromeTop);
         _grip.Bounds = new Rectangle(0, 0, 12, _bar.Height);
-        _lock.Bounds = new Rectangle(_bar.Width - 74, 6, 68, _bar.Height - 12);
+        _close.Bounds = new Rectangle(_bar.Width - 34, 6, 28, _bar.Height - 12);
+        _lock.Bounds = new Rectangle(_close.Left - 74, 6, 68, _bar.Height - 12);
         _fade.Bounds = new Rectangle(_lock.Left - 118, 8, 110, _bar.Height - 14);
         _link.Bounds = new Rectangle(16, 8, Math.Max(40, _fade.Left - 22), _bar.Height - 16);
         _video.Bounds = new Rectangle(
@@ -416,6 +429,42 @@ internal sealed class OverlayForm : Form
                 folder,
                 Microsoft.Web.WebView2.Core.CoreWebView2HostResourceAccessKind.Allow);
             File.WriteAllText(Path.Combine(folder, "player.html"), PlayerPage);
+            var core = _video.CoreWebView2;
+            core.NewWindowRequested += (_, e) =>
+            {
+                e.Handled = true;
+                var uri = e.Uri;
+                BeginInvoke(() => PlayInside(uri));
+            };
+            core.NavigationStarting += (_, e) =>
+            {
+                var uri = e.Uri ?? "";
+                if (uri.StartsWith("https://hearthscreen.app/", StringComparison.OrdinalIgnoreCase))
+                {
+                    return;
+                }
+
+                e.Cancel = true;
+                BeginInvoke(() => PlayInside(uri));
+            };
+            core.FrameNavigationStarting += (_, e) =>
+            {
+                var uri = e.Uri ?? "";
+                if (uri.Contains("/embed/", StringComparison.OrdinalIgnoreCase)
+                    || uri.Contains("hearthscreen.app", StringComparison.OrdinalIgnoreCase)
+                    || uri.StartsWith("about:", StringComparison.OrdinalIgnoreCase))
+                {
+                    return;
+                }
+
+                if (ParseId(uri) == null && !uri.Contains("youtube.com", StringComparison.OrdinalIgnoreCase) && !uri.Contains("youtu.be", StringComparison.OrdinalIgnoreCase))
+                {
+                    return;
+                }
+
+                e.Cancel = true;
+                BeginInvoke(() => PlayInside(uri));
+            };
             _video.CoreWebView2.NavigationCompleted += (_, args) =>
             {
                 if (!args.IsSuccess || _video.CoreWebView2 == null)
@@ -486,13 +535,23 @@ internal sealed class OverlayForm : Form
             open = null;
         }
 
-        if (open == false)
+        if (open != null)
         {
-            _open = false;
-        }
-        else if (open == true)
-        {
-            _open = true;
+            if (_seen == open)
+            {
+                _seenHits++;
+            }
+            else
+            {
+                _seen = open;
+                _seenHits = 1;
+            }
+
+            if (_seenHits >= 2 && _signal != open)
+            {
+                _open = _signal == null ? open.Value : !_open;
+                _signal = open;
+            }
         }
 
         if (!_open)
@@ -685,6 +744,20 @@ internal sealed class OverlayForm : Form
         WowWindow.SetWindowPos(Handle, WowWindow.HwndTopmost, x, y, width, height, WowWindow.SwpNoActivate);
         _lastRect = rect;
         _covering = true;
+    }
+
+    private void PlayInside(string? uri)
+    {
+        var id = ParseId(uri ?? "");
+        if (id == null)
+        {
+            return;
+        }
+
+        _pendingId = id;
+        _link.Text = id;
+        ShowPlayer();
+        _ = LoadAspect(id);
     }
 
     private static string? ParseId(string text)
