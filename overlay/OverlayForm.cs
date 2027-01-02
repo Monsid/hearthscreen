@@ -44,8 +44,11 @@ internal sealed class OverlayForm : Form
     private readonly Button _twitch = new() { Text = "Twitch", FlatStyle = FlatStyle.Flat };
     private string? _pendingBrowse;
 
-    public OverlayForm(string initialLink)
+    private readonly DefaultBrowser _browser;
+
+    public OverlayForm(string initialLink, DefaultBrowser browser)
     {
+        _browser = browser;
         Text = "Hearthscreen";
         FormBorderStyle = FormBorderStyle.None;
         ShowInTaskbar = false;
@@ -472,14 +475,48 @@ internal sealed class OverlayForm : Form
         base.SetVisibleCore(_allowShow && value);
     }
 
+    private async Task<Microsoft.Web.WebView2.Core.CoreWebView2Environment> CreateVideoEnvironment(string privateFolder)
+    {
+        if (_browser.IsEdge && System.Diagnostics.Process.GetProcessesByName("msedge").Length == 0)
+        {
+            var edge = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Microsoft", "Edge", "User Data");
+            if (Directory.Exists(edge))
+            {
+                try
+                {
+                    return await Microsoft.Web.WebView2.Core.CoreWebView2Environment.CreateAsync(null, edge);
+                }
+                catch
+                {
+                    // The Edge profile is locked. Use the private one.
+                }
+            }
+        }
+
+        return await Microsoft.Web.WebView2.Core.CoreWebView2Environment.CreateAsync(null, privateFolder);
+    }
+
     private async Task InitVideo()
     {
         try
         {
             var folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Hearthscreen");
             Directory.CreateDirectory(folder);
-            var env = await Microsoft.Web.WebView2.Core.CoreWebView2Environment.CreateAsync(null, folder);
+            var env = await CreateVideoEnvironment(folder);
+            var sharedEdge = env.UserDataFolder.Contains(@"Microsoft\Edge\User Data", StringComparison.OrdinalIgnoreCase);
             await _video.EnsureCoreWebView2Async(env);
+            if (!sharedEdge)
+            {
+                try
+                {
+                    _video.CoreWebView2.Profile.IsGeneralAutofillEnabled = true;
+                    _video.CoreWebView2.Profile.IsPasswordAutosaveEnabled = true;
+                }
+                catch
+                {
+                    // Older runtimes ignore saved passwords. Login still works.
+                }
+            }
             _video.CoreWebView2.Settings.IsStatusBarEnabled = false;
             _video.CoreWebView2.Settings.AreBrowserAcceleratorKeysEnabled = false;
             _video.CoreWebView2.SetVirtualHostNameToFolderMapping(
