@@ -1,4 +1,5 @@
 using System.Drawing;
+using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
 
 namespace Hearthscreen;
@@ -42,7 +43,12 @@ internal sealed class OverlayForm : Form
     private readonly Button _close = new() { Text = "X", FlatStyle = FlatStyle.Flat };
     private readonly Button _youtube = new() { Text = "YT", FlatStyle = FlatStyle.Flat };
     private readonly Button _twitch = new() { Text = "Twitch", FlatStyle = FlatStyle.Flat };
+    private readonly Button _browserBtn = new() { Text = "Browser", FlatStyle = FlatStyle.Flat };
     private string? _pendingBrowse;
+    private string? _browserUrl;
+    private bool _freeBrowse;
+    private bool _pendingLoginRefresh;
+    private CoreWebView2Environment? _env;
 
     private readonly DefaultBrowser _browser;
 
@@ -62,6 +68,7 @@ internal sealed class OverlayForm : Form
         _bar.Controls.Add(_grip);
         _bar.Controls.Add(_youtube);
         _bar.Controls.Add(_twitch);
+        _bar.Controls.Add(_browserBtn);
         _bar.Controls.Add(_link);
         _bar.Controls.Add(_fade);
         _bar.Controls.Add(_lock);
@@ -87,8 +94,9 @@ internal sealed class OverlayForm : Form
             _open = false;
             Park();
         };
-        _youtube.Click += (_, _) => Browse("https://www.youtube.com/");
-        _twitch.Click += (_, _) => Browse("https://www.twitch.tv/");
+        _youtube.Click += (_, _) => OpenSite("https://www.youtube.com/");
+        _twitch.Click += (_, _) => OpenSite("https://www.twitch.tv/");
+        _browserBtn.Click += (_, _) => EnterBrowser();
         _grip.MouseDown += (_, e) => DragWindow(e);
         _bar.MouseDown += (_, e) => DragWindow(e);
         _link.BackColor = Color.FromArgb(12, 10, 8);
@@ -101,6 +109,8 @@ internal sealed class OverlayForm : Form
         _youtube.BackColor = Color.FromArgb(48, 36, 16);
         _twitch.ForeColor = Color.FromArgb(200, 170, 255);
         _twitch.BackColor = Color.FromArgb(36, 24, 58);
+        _browserBtn.ForeColor = Color.FromArgb(210, 230, 210);
+        _browserBtn.BackColor = Color.FromArgb(24, 42, 28);
         _fade.BackColor = Color.FromArgb(28, 22, 14);
         Resize += (_, _) => LayoutStreamer();
         LayoutStreamer();
@@ -152,10 +162,21 @@ internal sealed class OverlayForm : Form
     private void SubmitLink()
     {
         var text = _link.Text.Trim();
+        if (_freeBrowse)
+        {
+            var url = ToUrl(text);
+            if (url != null)
+            {
+                Browse(url);
+            }
+
+            return;
+        }
+
         var site = BrowseTarget(text);
         if (site != null)
         {
-            Browse(site);
+            OpenSite(site);
             return;
         }
 
@@ -173,6 +194,48 @@ internal sealed class OverlayForm : Form
         _ = LoadAspect(id);
     }
 
+    private void OpenSite(string url)
+    {
+        _freeBrowse = false;
+        _link.PlaceholderText = "YouTube link";
+        Browse(url);
+    }
+
+    private void EnterBrowser()
+    {
+        _freeBrowse = true;
+        _link.PlaceholderText = "Any site";
+        if (!string.IsNullOrWhiteSpace(_browserUrl))
+        {
+            _link.Text = _browserUrl;
+            Browse(_browserUrl);
+            return;
+        }
+
+        _link.Focus();
+        _link.SelectAll();
+    }
+
+    private static string? ToUrl(string text)
+    {
+        if (string.IsNullOrWhiteSpace(text) || text == "https://" || text == "http://")
+        {
+            return null;
+        }
+
+        if (text.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || text.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+        {
+            return text;
+        }
+
+        if (text.Contains('.') && !text.Contains(' '))
+        {
+            return "https://" + text;
+        }
+
+        return "https://www.google.com/search?q=" + Uri.EscapeDataString(text);
+    }
+
     private void Browse(string url)
     {
         _pendingId = null;
@@ -181,6 +244,11 @@ internal sealed class OverlayForm : Form
         if (_webReady && _video.CoreWebView2 != null)
         {
             _pendingBrowse = null;
+            if (_freeBrowse)
+            {
+                _browserUrl = url;
+            }
+
             _video.CoreWebView2.Navigate(url);
             return;
         }
@@ -264,10 +332,11 @@ internal sealed class OverlayForm : Form
         _grip.Bounds = new Rectangle(0, 0, 12, _bar.Height);
         _youtube.Bounds = new Rectangle(16, 6, 36, _bar.Height - 12);
         _twitch.Bounds = new Rectangle(56, 6, 62, _bar.Height - 12);
+        _browserBtn.Bounds = new Rectangle(122, 6, 72, _bar.Height - 12);
         _close.Bounds = new Rectangle(_bar.Width - 34, 6, 28, _bar.Height - 12);
         _lock.Bounds = new Rectangle(_close.Left - 74, 6, 68, _bar.Height - 12);
         _fade.Bounds = new Rectangle(_lock.Left - 118, 8, 110, _bar.Height - 14);
-        _link.Bounds = new Rectangle(124, 8, Math.Max(40, _fade.Left - 130), _bar.Height - 16);
+        _link.Bounds = new Rectangle(200, 8, Math.Max(40, _fade.Left - 206), _bar.Height - 16);
         _video.Bounds = new Rectangle(
             ChromeEdge,
             ChromeTop,
@@ -503,6 +572,7 @@ internal sealed class OverlayForm : Form
             var folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Hearthscreen");
             Directory.CreateDirectory(folder);
             var env = await CreateVideoEnvironment(folder);
+            _env = env;
             var sharedEdge = env.UserDataFolder.Contains(@"Microsoft\Edge\User Data", StringComparison.OrdinalIgnoreCase);
             await _video.EnsureCoreWebView2Async(env);
             if (!sharedEdge)
@@ -527,14 +597,31 @@ internal sealed class OverlayForm : Form
             var core = _video.CoreWebView2;
             core.NewWindowRequested += (_, e) =>
             {
+                var uri = e.Uri ?? "";
+                if (IsLoginUri(uri) && _env != null)
+                {
+                    var deferral = e.GetDeferral();
+                    _ = OpenLoginPopup(e, deferral);
+                    return;
+                }
+
                 e.Handled = true;
-                var uri = e.Uri;
                 BeginInvoke(() => OpenHere(uri));
             };
             core.NavigationStarting += (_, e) =>
             {
                 var uri = e.Uri ?? "";
+                if (IsLoginUri(uri))
+                {
+                    _pendingLoginRefresh = true;
+                }
+
                 if (uri.StartsWith("https://hearthscreen.app/", StringComparison.OrdinalIgnoreCase) || IsWatchSite(uri))
+                {
+                    return;
+                }
+
+                if (_freeBrowse && (uri.StartsWith("https://", StringComparison.OrdinalIgnoreCase) || uri.StartsWith("http://", StringComparison.OrdinalIgnoreCase)))
                 {
                     return;
                 }
@@ -553,7 +640,8 @@ internal sealed class OverlayForm : Form
                 var uri = e.Uri ?? "";
                 if (uri.Contains("/embed/", StringComparison.OrdinalIgnoreCase)
                     || uri.Contains("hearthscreen.app", StringComparison.OrdinalIgnoreCase)
-                    || uri.StartsWith("about:", StringComparison.OrdinalIgnoreCase))
+                    || uri.StartsWith("about:", StringComparison.OrdinalIgnoreCase)
+                    || IsLoginUri(uri))
                 {
                     return;
                 }
@@ -574,6 +662,18 @@ internal sealed class OverlayForm : Form
                 }
 
                 var source = _video.CoreWebView2.Source ?? "";
+                if (_pendingLoginRefresh && !IsLoginUri(source) && !source.StartsWith("https://hearthscreen.app/", StringComparison.OrdinalIgnoreCase))
+                {
+                    _pendingLoginRefresh = false;
+                    BeginInvoke(() => _video.CoreWebView2?.Reload());
+                }
+
+                if (_freeBrowse && source.StartsWith("http", StringComparison.OrdinalIgnoreCase) && !_link.Focused)
+                {
+                    _browserUrl = source;
+                    _link.Text = source;
+                }
+
                 if (!source.StartsWith("https://hearthscreen.app/", StringComparison.Ordinal))
                 {
                     return;
@@ -853,6 +953,74 @@ internal sealed class OverlayForm : Form
         _covering = true;
     }
 
+    private async Task OpenLoginPopup(CoreWebView2NewWindowRequestedEventArgs e, CoreWebView2Deferral deferral)
+    {
+        try
+        {
+            var popup = new Form
+            {
+                Text = "Sign in",
+                StartPosition = FormStartPosition.CenterScreen,
+                Size = new Size(480, 720),
+                ShowInTaskbar = true,
+                TopMost = true,
+            };
+            var view = new WebView2 { Dock = DockStyle.Fill };
+            popup.Controls.Add(view);
+            popup.Show();
+            await view.EnsureCoreWebView2Async(_env);
+            view.CoreWebView2.WindowCloseRequested += (_, _) =>
+            {
+                if (!popup.IsDisposed)
+                {
+                    popup.Close();
+                }
+            };
+            view.CoreWebView2.NewWindowRequested += (_, next) =>
+            {
+                next.Handled = true;
+                if (!string.IsNullOrWhiteSpace(next.Uri))
+                {
+                    view.CoreWebView2.Navigate(next.Uri);
+                }
+            };
+            popup.FormClosed += (_, _) =>
+            {
+                _pendingLoginRefresh = false;
+                try
+                {
+                    _video.CoreWebView2?.Reload();
+                }
+                catch
+                {
+                    // The video window was already closed.
+                }
+            };
+            e.NewWindow = view.CoreWebView2;
+            e.Handled = true;
+        }
+        finally
+        {
+            deferral.Complete();
+        }
+    }
+
+    private static bool IsLoginUri(string uri)
+    {
+        if (!Uri.TryCreate(uri, UriKind.Absolute, out var parsed))
+        {
+            return false;
+        }
+
+        var host = parsed.Host.ToLowerInvariant();
+        var path = parsed.AbsolutePath.ToLowerInvariant();
+        return host is "accounts.google.com" or "accounts.youtube.com" or "signin.google.com" or "myaccount.google.com"
+            || host is "id.twitch.tv" or "passport.twitch.tv"
+            || (host.EndsWith("twitch.tv", StringComparison.Ordinal) && path.Contains("login"))
+            || path.Contains("/signin")
+            || path.Contains("/servicelogin");
+    }
+
     private void OpenHere(string? uri)
     {
         if (string.IsNullOrWhiteSpace(uri))
@@ -860,11 +1028,17 @@ internal sealed class OverlayForm : Form
             return;
         }
 
-        if (IsWatchSite(uri) && _video.CoreWebView2 != null)
+        if (_video.CoreWebView2 != null && (_freeBrowse || IsWatchSite(uri)) &&
+            (uri.StartsWith("https://", StringComparison.OrdinalIgnoreCase) || uri.StartsWith("http://", StringComparison.OrdinalIgnoreCase)))
         {
             _pendingId = null;
             _playingId = null;
             _playerReady = false;
+            if (_freeBrowse)
+            {
+                _browserUrl = uri;
+            }
+
             _video.CoreWebView2.Navigate(uri);
             return;
         }
