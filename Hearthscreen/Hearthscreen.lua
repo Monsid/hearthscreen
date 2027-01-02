@@ -6,24 +6,28 @@ function Hearthscreen_OnCompartmentClick()
   HS.Player.Toggle()
 end
 
+local function ScriptFile(blob)
+  if type(blob) ~= "string" or blob == "" then
+    return nil
+  end
+  blob = blob:gsub("/", "\\")
+  return blob:match("(%a:\\.-\\Interface\\AddOns\\Hearthscreen\\Hearthscreen%.lua)")
+    or blob:match("(Interface\\AddOns\\Hearthscreen\\Hearthscreen%.lua)")
+end
+
 local function ExePath()
-  local script_path
+  local blob = ""
   if type(debug) == "table" and type(debug.getinfo) == "function" then
     local ok, info = pcall(debug.getinfo, 1, "S")
-    if ok and type(info) == "table" and type(info.source) == "string" then
-      script_path = info.source
+    if ok and type(info) == "table" then
+      blob = tostring(info.source or "") .. "\n" .. tostring(info.short_src or "") .. "\n"
     end
   end
-  if not script_path and type(debugstack) == "function" then
-    local stack = debugstack(1, 25, 20) or ""
-    script_path = stack:match("(@?[^%c]-Hearthscreen%.lua)")
+  if type(debugstack) == "function" then
+    blob = blob .. (debugstack(1, 25, 20) or "")
   end
-  script_path = script_path or "Interface\\AddOns\\Hearthscreen\\Hearthscreen.lua"
-  if script_path:sub(1, 1) == "@" then
-    script_path = script_path:sub(2)
-  end
-  local script_dir = script_path:match("(.*[/\\])") or ".\\"
-  script_dir = script_dir:gsub("/", "\\")
+  local script_path = ScriptFile(blob) or "Interface\\AddOns\\Hearthscreen\\Hearthscreen.lua"
+  local script_dir = script_path:match("^(.*\\)") or "Interface\\AddOns\\Hearthscreen\\"
   return script_dir .. "Hearthscreen.exe"
 end
 
