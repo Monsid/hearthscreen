@@ -36,6 +36,8 @@ internal sealed class OverlayForm : Form
     private int _misses;
     private bool _playerReady;
     private bool _webReady;
+    private bool _initStarted;
+    public event EventHandler? VideoReady;
     private bool _anchored;
     private Rectangle _anchor;
     private WowWindow.Rect _anchorWow;
@@ -195,6 +197,16 @@ internal sealed class OverlayForm : Form
         _follow.Start();
         _pass.Tick += (_, _) => ApplyPassThrough();
         Shown += async (_, _) => await InitVideo();
+    }
+
+    public void Warmup()
+    {
+        if (!IsHandleCreated)
+        {
+            CreateHandle();
+        }
+
+        _ = InitVideo();
     }
 
     protected override CreateParams CreateParams
@@ -765,6 +777,12 @@ internal sealed class OverlayForm : Form
 
     private async Task InitVideo()
     {
+        if (_initStarted)
+        {
+            return;
+        }
+
+        _initStarted = true;
         try
         {
             var folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Hearthscreen");
@@ -896,10 +914,13 @@ internal sealed class OverlayForm : Form
             }
 
             _boot.Visible = false;
+            VideoReady?.Invoke(this, EventArgs.Empty);
         }
         catch (Exception ex)
         {
+            _initStarted = false;
             _boot.Text = "Could not start.\n" + ex.Message;
+            VideoReady?.Invoke(this, EventArgs.Empty);
         }
     }
 

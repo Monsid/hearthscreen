@@ -23,6 +23,10 @@ internal static class Program
 
         Watcher.ClearQuit();
         ApplicationConfiguration.Initialize();
-        Application.Run(new OverlayForm(link, browser));
+        var overlay = new OverlayForm(link, browser);
+        overlay.Warmup();
+        var launch = new LaunchForm(overlay);
+        launch.Show();
+        Application.Run(overlay);
     }
 }
