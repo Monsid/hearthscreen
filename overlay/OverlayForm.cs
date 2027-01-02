@@ -553,7 +553,7 @@ internal sealed class OverlayForm : Form
             {
                 try
                 {
-                    return await Microsoft.Web.WebView2.Core.CoreWebView2Environment.CreateAsync(null, edge, VideoOptions());
+                    return await Microsoft.Web.WebView2.Core.CoreWebView2Environment.CreateAsync(null, edge);
                 }
                 catch
                 {
@@ -562,15 +562,7 @@ internal sealed class OverlayForm : Form
             }
         }
 
-        return await Microsoft.Web.WebView2.Core.CoreWebView2Environment.CreateAsync(null, privateFolder, VideoOptions());
-    }
-
-    private static CoreWebView2EnvironmentOptions VideoOptions()
-    {
-        return new CoreWebView2EnvironmentOptions
-        {
-            AdditionalBrowserArguments = "--disable-features=ThirdPartyStoragePartitioning,TrackingPrevention",
-        };
+        return await Microsoft.Web.WebView2.Core.CoreWebView2Environment.CreateAsync(null, privateFolder);
     }
 
     private async Task InitVideo()
@@ -604,6 +596,7 @@ internal sealed class OverlayForm : Form
                 Microsoft.Web.WebView2.Core.CoreWebView2HostResourceAccessKind.Allow);
             File.WriteAllText(Path.Combine(folder, "player.html"), PlayerPage);
             var core = _video.CoreWebView2;
+            await PrepareView(core);
             core.NewWindowRequested += (_, e) =>
             {
                 var uri = e.Uri ?? "";
@@ -620,7 +613,13 @@ internal sealed class OverlayForm : Form
             core.NavigationStarting += (_, e) =>
             {
                 var uri = e.Uri ?? "";
+                var here = _video.CoreWebView2?.Source ?? "";
                 if (uri.StartsWith("https://hearthscreen.app/", StringComparison.OrdinalIgnoreCase) || IsWatchSite(uri))
+                {
+                    return;
+                }
+
+                if (IsLoginUri(here) && uri.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
                 {
                     return;
                 }
@@ -975,7 +974,7 @@ internal sealed class OverlayForm : Form
             popup.Show();
             popup.Activate();
             await view.EnsureCoreWebView2Async(_env);
-            view.CoreWebView2.Settings.IsStatusBarEnabled = false;
+            await PrepareView(view.CoreWebView2);
             try
             {
                 view.CoreWebView2.Profile.PreferredTrackingPreventionLevel = CoreWebView2TrackingPreventionLevel.None;
@@ -1048,6 +1047,36 @@ internal sealed class OverlayForm : Form
         {
             deferral.Complete();
         }
+    }
+
+    private static async Task PrepareView(CoreWebView2 core)
+    {
+        core.Settings.IsStatusBarEnabled = false;
+        try
+        {
+            core.Profile.PreferredTrackingPreventionLevel = CoreWebView2TrackingPreventionLevel.None;
+        }
+        catch
+        {
+            // Older runtimes keep their default cookie policy.
+        }
+
+        await core.AddScriptToExecuteOnDocumentCreatedAsync(
+            """
+            (() => {
+              const deny = () => Promise.reject(new DOMException('Not allowed', 'NotAllowedError'));
+              try {
+                if (window.PublicKeyCredential) {
+                  PublicKeyCredential.isConditionalMediationAvailable = () => Promise.resolve(false);
+                  PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable = () => Promise.resolve(false);
+                }
+              } catch (e) {}
+              const creds = navigator.credentials;
+              if (!creds || !creds.get) return;
+              const get = creds.get.bind(creds);
+              creds.get = (opts) => (opts && (opts.mediation === 'conditional' || opts.mediation === 'immediate' || opts.publicKey)) ? deny() : get(opts);
+            })();
+            """);
     }
 
     private void FinishLogin(string? landed)
@@ -1148,10 +1177,15 @@ internal sealed class OverlayForm : Form
         }
 
         var host = parsed.Host.ToLowerInvariant();
-        return host is "youtube.com" or "youtu.be" or "accounts.google.com" or "google.com"
+        return host is "youtube.com" or "youtu.be" or "google.com" or "twitch.tv"
             || host.EndsWith(".youtube.com", StringComparison.Ordinal)
             || host.EndsWith(".youtu.be", StringComparison.Ordinal)
-            || host is "twitch.tv"
+            || host.EndsWith(".youtube-nocookie.com", StringComparison.Ordinal)
+            || host.EndsWith(".google.com", StringComparison.Ordinal)
+            || host.EndsWith(".googleapis.com", StringComparison.Ordinal)
+            || host.EndsWith(".gstatic.com", StringComparison.Ordinal)
+            || host.EndsWith(".googleusercontent.com", StringComparison.Ordinal)
+            || host.EndsWith(".ggpht.com", StringComparison.Ordinal)
             || host.EndsWith(".twitch.tv", StringComparison.Ordinal)
             || host.EndsWith(".ttvnw.net", StringComparison.Ordinal)
             || host.EndsWith(".jtvnw.net", StringComparison.Ordinal);
