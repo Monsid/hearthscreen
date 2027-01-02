@@ -47,8 +47,8 @@ internal sealed class OverlayForm : Form
     private string? _pendingBrowse;
     private string? _browserUrl;
     private bool _freeBrowse;
-    private bool _pendingLoginRefresh;
     private CoreWebView2Environment? _env;
+    private Form? _loginPopup;
 
     private readonly DefaultBrowser _browser;
 
@@ -553,7 +553,7 @@ internal sealed class OverlayForm : Form
             {
                 try
                 {
-                    return await Microsoft.Web.WebView2.Core.CoreWebView2Environment.CreateAsync(null, edge);
+                    return await Microsoft.Web.WebView2.Core.CoreWebView2Environment.CreateAsync(null, edge, VideoOptions());
                 }
                 catch
                 {
@@ -562,7 +562,15 @@ internal sealed class OverlayForm : Form
             }
         }
 
-        return await Microsoft.Web.WebView2.Core.CoreWebView2Environment.CreateAsync(null, privateFolder);
+        return await Microsoft.Web.WebView2.Core.CoreWebView2Environment.CreateAsync(null, privateFolder, VideoOptions());
+    }
+
+    private static CoreWebView2EnvironmentOptions VideoOptions()
+    {
+        return new CoreWebView2EnvironmentOptions
+        {
+            AdditionalBrowserArguments = "--disable-features=ThirdPartyStoragePartitioning,TrackingPrevention",
+        };
     }
 
     private async Task InitVideo()
@@ -581,6 +589,7 @@ internal sealed class OverlayForm : Form
                 {
                     _video.CoreWebView2.Profile.IsGeneralAutofillEnabled = true;
                     _video.CoreWebView2.Profile.IsPasswordAutosaveEnabled = true;
+                    _video.CoreWebView2.Profile.PreferredTrackingPreventionLevel = CoreWebView2TrackingPreventionLevel.None;
                 }
                 catch
                 {
@@ -598,24 +607,19 @@ internal sealed class OverlayForm : Form
             core.NewWindowRequested += (_, e) =>
             {
                 var uri = e.Uri ?? "";
-                if (IsLoginUri(uri) && _env != null)
+                if (!string.IsNullOrWhiteSpace(uri) && ParseId(uri) != null && !IsLoginUri(uri))
                 {
-                    var deferral = e.GetDeferral();
-                    _ = OpenLoginPopup(e, deferral);
+                    e.Handled = true;
+                    BeginInvoke(() => OpenHere(uri));
                     return;
                 }
 
-                e.Handled = true;
-                BeginInvoke(() => OpenHere(uri));
+                var deferral = e.GetDeferral();
+                _ = OpenLoginPopup(e, deferral);
             };
             core.NavigationStarting += (_, e) =>
             {
                 var uri = e.Uri ?? "";
-                if (IsLoginUri(uri))
-                {
-                    _pendingLoginRefresh = true;
-                }
-
                 if (uri.StartsWith("https://hearthscreen.app/", StringComparison.OrdinalIgnoreCase) || IsWatchSite(uri))
                 {
                     return;
@@ -662,12 +666,6 @@ internal sealed class OverlayForm : Form
                 }
 
                 var source = _video.CoreWebView2.Source ?? "";
-                if (_pendingLoginRefresh && !IsLoginUri(source) && !source.StartsWith("https://hearthscreen.app/", StringComparison.OrdinalIgnoreCase))
-                {
-                    _pendingLoginRefresh = false;
-                    BeginInvoke(() => _video.CoreWebView2?.Reload());
-                }
-
                 if (_freeBrowse && source.StartsWith("http", StringComparison.OrdinalIgnoreCase) && !_link.Focused)
                 {
                     _browserUrl = source;
@@ -951,24 +949,65 @@ internal sealed class OverlayForm : Form
         WowWindow.SetWindowPos(Handle, WowWindow.HwndTopmost, x, y, width, height, WowWindow.SwpNoActivate);
         _lastRect = rect;
         _covering = true;
+        if (_loginPopup != null && !_loginPopup.IsDisposed && _loginPopup.IsHandleCreated)
+        {
+            WowWindow.SetWindowPos(_loginPopup.Handle, WowWindow.HwndTopmost, 0, 0, 0, 0, WowWindow.SwpNoMove | WowWindow.SwpNoSize | WowWindow.SwpNoActivate);
+        }
     }
 
     private async Task OpenLoginPopup(CoreWebView2NewWindowRequestedEventArgs e, CoreWebView2Deferral deferral)
     {
+        var popup = new Form
+        {
+            Text = "Sign in",
+            StartPosition = FormStartPosition.CenterScreen,
+            Size = new Size(480, 720),
+            ShowInTaskbar = true,
+            TopMost = true,
+        };
+        var view = new WebView2 { Dock = DockStyle.Fill };
+        popup.Controls.Add(view);
+        var sawLogin = false;
+        string? landed = null;
         try
         {
-            var popup = new Form
-            {
-                Text = "Sign in",
-                StartPosition = FormStartPosition.CenterScreen,
-                Size = new Size(480, 720),
-                ShowInTaskbar = true,
-                TopMost = true,
-            };
-            var view = new WebView2 { Dock = DockStyle.Fill };
-            popup.Controls.Add(view);
+            _loginPopup = popup;
             popup.Show();
+            popup.Activate();
             await view.EnsureCoreWebView2Async(_env);
+            view.CoreWebView2.Settings.IsStatusBarEnabled = false;
+            try
+            {
+                view.CoreWebView2.Profile.PreferredTrackingPreventionLevel = CoreWebView2TrackingPreventionLevel.None;
+            }
+            catch
+            {
+                // The runtime keeps its default cookie policy.
+            }
+
+            view.CoreWebView2.NavigationStarting += (_, nav) =>
+            {
+                if (IsLoginUri(nav.Uri ?? ""))
+                {
+                    sawLogin = true;
+                }
+            };
+            view.CoreWebView2.NavigationCompleted += (_, nav) =>
+            {
+                if (!nav.IsSuccess)
+                {
+                    return;
+                }
+
+                var source = view.CoreWebView2?.Source ?? "";
+                if (!sawLogin || !IsSignedInLanding(source) || popup.IsDisposed)
+                {
+                    return;
+                }
+
+                landed = source;
+                popup.Close();
+            };
             view.CoreWebView2.WindowCloseRequested += (_, _) =>
             {
                 if (!popup.IsDisposed)
@@ -978,18 +1017,24 @@ internal sealed class OverlayForm : Form
             };
             view.CoreWebView2.NewWindowRequested += (_, next) =>
             {
-                next.Handled = true;
-                if (!string.IsNullOrWhiteSpace(next.Uri))
-                {
-                    view.CoreWebView2.Navigate(next.Uri);
-                }
+                var deferral = next.GetDeferral();
+                _ = OpenLoginPopup(next, deferral);
             };
             popup.FormClosed += (_, _) =>
             {
-                _pendingLoginRefresh = false;
+                if (ReferenceEquals(_loginPopup, popup))
+                {
+                    _loginPopup = null;
+                }
+
+                if (!sawLogin)
+                {
+                    return;
+                }
+
                 try
                 {
-                    _video.CoreWebView2?.Reload();
+                    FinishLogin(landed);
                 }
                 catch
                 {
@@ -1003,6 +1048,55 @@ internal sealed class OverlayForm : Form
         {
             deferral.Complete();
         }
+    }
+
+    private void FinishLogin(string? landed)
+    {
+        var core = _video.CoreWebView2;
+        if (core == null)
+        {
+            return;
+        }
+
+        if (!string.IsNullOrWhiteSpace(landed) && IsSignedInLanding(landed))
+        {
+            _pendingId = null;
+            _playingId = null;
+            _playerReady = false;
+            core.Navigate(landed);
+            return;
+        }
+
+        var current = core.Source ?? "";
+        var home = current.Contains("twitch.tv", StringComparison.OrdinalIgnoreCase)
+            ? "https://www.twitch.tv/"
+            : "https://www.youtube.com/";
+        _pendingId = null;
+        _playingId = null;
+        _playerReady = false;
+        core.Navigate(home);
+    }
+
+    private static bool IsSignedInLanding(string uri)
+    {
+        if (!Uri.TryCreate(uri, UriKind.Absolute, out var parsed) || IsLoginUri(uri))
+        {
+            return false;
+        }
+
+        var host = parsed.Host.ToLowerInvariant();
+        var path = parsed.AbsolutePath.ToLowerInvariant();
+        if (host.EndsWith("youtube.com", StringComparison.Ordinal) || host == "youtu.be")
+        {
+            return path is "/" or "/feed" or "/feed/subscriptions" or "/feed/you" || path.StartsWith("/watch", StringComparison.Ordinal);
+        }
+
+        if (host.EndsWith("twitch.tv", StringComparison.Ordinal))
+        {
+            return path is "/" || !path.Contains("login", StringComparison.Ordinal);
+        }
+
+        return false;
     }
 
     private static bool IsLoginUri(string uri)
