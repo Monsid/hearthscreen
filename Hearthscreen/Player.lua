@@ -149,12 +149,11 @@ local function ApplySize()
   local w = db.width
   local h = db.height
   if type(w) ~= "number" or type(h) ~= "number" or w < 400 or h < 220 then
-    w = math.floor(UIParent:GetWidth() * 0.5)
-    if w < 640 then
-      w = 640
-    end
-    h = math.floor(w * 9 / 16)
+    w = 520
+    h = 150
   end
+  w = 520
+  h = 150
   frame:SetSize(w, h)
   Layout()
 end
@@ -250,11 +249,8 @@ local function Build()
     else
       grip:SetWidth(thickness)
     end
-    grip:SetScript("OnMouseDown", function(_, button)
-      if locked or button ~= "LeftButton" then
-        return
-      end
-      frame:StartSizing(direction)
+    grip:SetScript("OnMouseDown", function()
+      return
     end)
     grip:SetScript("OnMouseUp", function()
       frame:StopMovingOrSizing()
@@ -270,11 +266,8 @@ local function Build()
     local grip = CreateFrame("Button", nil, frame)
     grip:SetSize(18, 18)
     grip:SetPoint(point, frame, point, 0, 0)
-    grip:SetScript("OnMouseDown", function(_, button)
-      if locked or button ~= "LeftButton" then
-        return
-      end
-      frame:StartSizing(direction)
+    grip:SetScript("OnMouseDown", function()
+      return
     end)
     grip:SetScript("OnMouseUp", function()
       frame:StopMovingOrSizing()
@@ -383,7 +376,7 @@ local function Build()
   stageText = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
   stageText:SetJustifyH("CENTER")
   stageText:SetJustifyV("MIDDLE")
-  stageText:SetText("Paste a link above, or /hs and a link.")
+  stageText:SetText("Unlock, then drag the video window.")
 
   for i = 1, TOTAL + 1 do
     local sep = frame:CreateTexture(nil, "OVERLAY", nil, 4)

@@ -25,6 +25,11 @@ internal sealed class OverlayForm : Form
     private Rectangle _anchor;
     private WowWindow.Rect _anchorWow;
     private int _alphaPct = -1;
+    private bool _editing;
+    private bool _sizing;
+    private double _aspect = 16.0 / 9.0;
+    private const int ChromeTop = 28;
+    private const int ChromeEdge = 6;
 
     public OverlayForm(string initialLink)
     {
@@ -32,10 +37,13 @@ internal sealed class OverlayForm : Form
         FormBorderStyle = FormBorderStyle.None;
         ShowInTaskbar = false;
         StartPosition = FormStartPosition.Manual;
-        BackColor = Color.Black;
+        BackColor = Color.FromArgb(20, 16, 10);
         AutoScaleMode = AutoScaleMode.None;
-        ClientSize = new Size(640, 360);
+        ClientSize = new Size(960, 28 + 6 + 540);
         Controls.Add(_video);
+        _video.Dock = DockStyle.None;
+        Resize += (_, _) => LayoutStreamer();
+        LayoutStreamer();
 
         var id = ParseId(initialLink);
         if (id != null)
@@ -74,6 +82,252 @@ internal sealed class OverlayForm : Form
 
         _alphaPct = pct;
         WowWindow.SetLayeredWindowAttributes(Handle, 0, (byte)(pct * 255 / 100), WowWindow.LwaAlpha);
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        TextRenderer.DrawText(
+            e.Graphics,
+            _editing ? "Drag here, or pull an edge" : "Hearthscreen",
+            Font,
+            new Rectangle(10, 4, Math.Max(20, ClientSize.Width - 16), 22),
+            Color.FromArgb(240, 210, 140),
+            TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+    }
+
+    protected override void WndProc(ref Message m)
+    {
+        const int WM_NCHITTEST = 0x84;
+        const int WM_SIZING = 0x214;
+        const int WM_ENTERSIZEMOVE = 0x0231;
+        const int WM_EXITSIZEMOVE = 0x0232;
+        if (m.Msg == WM_ENTERSIZEMOVE)
+        {
+            _sizing = true;
+        }
+        else if (m.Msg == WM_EXITSIZEMOVE)
+        {
+            _sizing = false;
+            RememberAnchor();
+        }
+        else if (m.Msg == WM_SIZING)
+        {
+            FitSizing(m.LParam, m.WParam.ToInt32());
+        }
+        else if (m.Msg == WM_NCHITTEST && _editing && HitTest(ref m))
+        {
+            return;
+        }
+
+        base.WndProc(ref m);
+    }
+
+    private void LayoutStreamer()
+    {
+        if (_video.IsDisposed)
+        {
+            return;
+        }
+
+        _video.Bounds = new Rectangle(
+            ChromeEdge,
+            ChromeTop,
+            Math.Max(10, ClientSize.Width - (ChromeEdge * 2)),
+            Math.Max(10, ClientSize.Height - ChromeTop - ChromeEdge));
+        Invalidate();
+    }
+
+    private bool HitTest(ref Message m)
+    {
+        var packed = m.LParam.ToInt32();
+        var screen = new Point((short)(packed & 0xFFFF), (short)((packed >> 16) & 0xFFFF));
+        var p = PointToClient(screen);
+        const int grip = 8;
+        var width = ClientSize.Width;
+        var height = ClientSize.Height;
+        var left = p.X < grip;
+        var right = p.X >= width - grip;
+        var top = p.Y < grip;
+        var bottom = p.Y >= height - grip;
+        var hit = 0;
+        if (top && left)
+        {
+            hit = 13;
+        }
+        else if (top && right)
+        {
+            hit = 14;
+        }
+        else if (bottom && left)
+        {
+            hit = 16;
+        }
+        else if (bottom && right)
+        {
+            hit = 17;
+        }
+        else if (left)
+        {
+            hit = 10;
+        }
+        else if (right)
+        {
+            hit = 11;
+        }
+        else if (top)
+        {
+            hit = 12;
+        }
+        else if (bottom)
+        {
+            hit = 15;
+        }
+        else if (p.Y < ChromeTop)
+        {
+            hit = 2;
+        }
+
+        if (hit == 0)
+        {
+            return false;
+        }
+
+        m.Result = (IntPtr)hit;
+        return true;
+    }
+
+    private void FitSizing(IntPtr lParam, int edge)
+    {
+        var rect = System.Runtime.InteropServices.Marshal.PtrToStructure<RectBox>(lParam);
+        var width = Math.Max(320, rect.Right - rect.Left);
+        var height = ChromeTop + ChromeEdge + (int)Math.Round((width - (ChromeEdge * 2)) / _aspect);
+        const int leftEdge = 1;
+        const int topEdge = 3;
+        const int topLeft = 4;
+        const int topRight = 5;
+        const int bottomLeft = 7;
+        if (edge is topEdge or topLeft or topRight)
+        {
+            rect.Top = rect.Bottom - height;
+        }
+        else
+        {
+            rect.Bottom = rect.Top + height;
+        }
+
+        if (edge is leftEdge or topLeft or bottomLeft)
+        {
+            rect.Left = rect.Right - width;
+        }
+        else
+        {
+            rect.Right = rect.Left + width;
+        }
+
+        System.Runtime.InteropServices.Marshal.StructureToPtr(rect, lParam, false);
+    }
+
+    private void RememberAnchor()
+    {
+        _anchored = true;
+        _anchor = Bounds;
+        if (_wow != IntPtr.Zero && WowWindow.GetWindowRect(_wow, out var rect))
+        {
+            _anchorWow = rect;
+        }
+    }
+
+    private Size StreamSize()
+    {
+        const int videoW = 960;
+        var videoH = (int)Math.Round(videoW / _aspect);
+        return new Size(videoW + (ChromeEdge * 2), videoH + ChromeTop + ChromeEdge);
+    }
+
+    private async Task LoadAspect(string id)
+    {
+        var aspect = 16.0 / 9.0;
+        try
+        {
+            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(4) };
+            var address = "https://www.youtube.com/oembed?format=json&url="
+                + Uri.EscapeDataString("https://www.youtube.com/watch?v=" + id);
+            var json = await http.GetStringAsync(address);
+            var thumbW = MatchNumber(json, "thumbnail_width");
+            var thumbH = MatchNumber(json, "thumbnail_height");
+            if (thumbW > 0 && thumbH > 0)
+            {
+                aspect = thumbW / (double)thumbH;
+            }
+        }
+        catch
+        {
+            return;
+        }
+
+        if (aspect < 0.3 || aspect > 3.5 || _sizing)
+        {
+            return;
+        }
+
+        _aspect = aspect;
+        if (!IsHandleCreated || !_anchored || _sizing)
+        {
+            return;
+        }
+
+        var videoW = Math.Max(320, _anchor.Width - (ChromeEdge * 2));
+        var videoH = (int)Math.Round(videoW / _aspect);
+        var width = videoW + (ChromeEdge * 2);
+        var height = videoH + ChromeTop + ChromeEdge;
+        var centerX = _anchor.X + (_anchor.Width / 2);
+        var centerY = _anchor.Y + (_anchor.Height / 2);
+        var next = new Rectangle(centerX - (width / 2), centerY - (height / 2), width, height);
+        try
+        {
+            BeginInvoke(() =>
+            {
+                if (_sizing)
+                {
+                    return;
+                }
+
+                Bounds = next;
+                RememberAnchor();
+            });
+        }
+        catch
+        {
+            return;
+        }
+    }
+
+    private static int MatchNumber(string json, string name)
+    {
+        var token = "\"" + name + "\":";
+        var at = json.IndexOf(token, StringComparison.Ordinal);
+        if (at < 0)
+        {
+            return 0;
+        }
+
+        at += token.Length;
+        var end = at;
+        while (end < json.Length && char.IsDigit(json[end]))
+        {
+            end++;
+        }
+
+        return int.TryParse(json[at..end], out var value) ? value : 0;
+    }
+
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    private struct RectBox
+    {
+        public int Left;
+        public int Top;
+        public int Right;
+        public int Bottom;
     }
 
     protected override bool ShowWithoutActivation => true;
@@ -159,7 +413,30 @@ internal sealed class OverlayForm : Form
         }
 
         var editing = FrameTracker.IsEditing(_capture!);
-        if (_anchored && !editing)
+        if (editing != _editing)
+        {
+            _editing = editing;
+            Invalidate();
+        }
+
+        if (_sizing)
+        {
+            ReadLink();
+            return;
+        }
+
+        var screen = WowSize(rect);
+        if (!_anchored)
+        {
+            var size = StreamSize();
+            var x = rect.Left + Math.Max(0, (screen.Width - size.Width) / 2);
+            var y = rect.Top + Math.Max(0, (screen.Height - size.Height) / 2);
+            RaiseOverWow(x, y, size.Width, size.Height);
+            _anchored = true;
+            _anchor = new Rectangle(x, y, size.Width, size.Height);
+            _anchorWow = rect;
+        }
+        else
         {
             var dx = rect.Left - _anchorWow.Left;
             var dy = rect.Top - _anchorWow.Top;
@@ -168,39 +445,28 @@ internal sealed class OverlayForm : Form
             RaiseOverWow(x, y, _anchor.Width, _anchor.Height);
             _anchor = new Rectangle(x, y, _anchor.Width, _anchor.Height);
             _anchorWow = rect;
-            _misses = 0;
-            try
-            {
-                var held = FrameTracker.Find(_capture!);
-                if (held != null)
-                {
-                    var nx = rect.Left + held.Stage.X;
-                    var ny = rect.Top + held.Stage.Y;
-                    if (!string.IsNullOrEmpty(held.VideoId) && NearAnchor(rect, held))
-                    {
-                        Accept(held.VideoId);
-                    }
+        }
 
-                    if (ny > _anchor.Y + 12 && Math.Abs(nx - _anchor.X) < 90)
-                    {
-                        RaiseOverWow(nx, ny, held.Stage.Width, held.Stage.Height);
-                        _anchor = new Rectangle(nx, ny, held.Stage.Width, held.Stage.Height);
-                        _anchorWow = rect;
-                    }
-                }
-            }
-            catch
-            {
-                return;
-            }
+        _misses = 0;
+        ReadLink();
+    }
 
+    private static Size WowSize(WowWindow.Rect rect)
+    {
+        return new Size(Math.Max(1, rect.Right - rect.Left), Math.Max(1, rect.Bottom - rect.Top));
+    }
+
+    private void ReadLink()
+    {
+        if (_capture == null)
+        {
             return;
         }
 
         TrackedFrame? tracked;
         try
         {
-            tracked = FrameTracker.Find(_capture!);
+            tracked = FrameTracker.Find(_capture);
         }
         catch
         {
@@ -209,30 +475,9 @@ internal sealed class OverlayForm : Form
 
         if (tracked == null)
         {
-            _misses++;
-            if (string.IsNullOrEmpty(_playingId))
-            {
-                if (_misses > 8)
-                {
-                    Park();
-                }
-            }
-            else if (_misses == 6 && _covering && _lastRect.Height > 140)
-            {
-                var cut = Math.Max(48, _lastRect.Height / 5);
-                RaiseOverWow(_lastRect.X, _lastRect.Y, _lastRect.Width, Math.Max(120, _lastRect.Height - cut));
-            }
-
             return;
         }
 
-        _misses = 0;
-        var screenX = rect.Left + tracked.Stage.X;
-        var screenY = rect.Top + tracked.Stage.Y;
-        RaiseOverWow(screenX, screenY, tracked.Stage.Width, tracked.Stage.Height);
-        _anchored = true;
-        _anchor = new Rectangle(screenX, screenY, tracked.Stage.Width, tracked.Stage.Height);
-        _anchorWow = rect;
         ApplyAlpha(tracked.Alpha);
         if (!string.IsNullOrEmpty(tracked.VideoId))
         {
@@ -295,6 +540,7 @@ internal sealed class OverlayForm : Form
         {
             _pendingId = id;
             ShowPlayer();
+            _ = LoadAspect(id);
         }
     }
 

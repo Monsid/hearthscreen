@@ -20,13 +20,13 @@ local function HandleSlash(msg)
   if command == "lock" then
     HS.Player.Show()
     HS.Player.SetLocked(true)
-    HS.Say("Locked. The window will not resize.")
+    HS.Say("Locked.")
     return
   end
   if command == "unlock" then
     HS.Player.Show()
     HS.Player.SetLocked(false)
-    HS.Say("Unlocked. Drag the edges, or click outside the window to lock it again.")
+    HS.Say("Unlocked. Drag the video window, or pull its edges. Click outside the bar to lock.")
     return
   end
   HS.Player.Show()

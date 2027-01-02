@@ -95,6 +95,17 @@ internal static class FrameTracker
 
             if (!TryMeasureFrame(bytes, stride, bitmap.Width, bitmap.Height, ticks, y, out var frameLeft, out var top, out var frameWidth, out var frameHeight))
             {
+                var looseId = DecodeId(bits);
+                if (looseId != null && best == null)
+                {
+                    best = new TrackedFrame
+                    {
+                        Stage = new Rectangle(0, 0, 1, 1),
+                        VideoId = looseId,
+                        Alpha = DecodeAlpha(bits),
+                    };
+                }
+
                 continue;
             }
 
