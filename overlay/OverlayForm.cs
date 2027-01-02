@@ -47,6 +47,9 @@ internal sealed class OverlayForm : Form
     private readonly Button _lock = new() { Text = "Lock", FlatStyle = FlatStyle.Flat };
     private readonly Button _thru = new() { Text = "Click", FlatStyle = FlatStyle.Flat };
     private readonly Button _close = new() { Text = "X", FlatStyle = FlatStyle.Flat };
+    private readonly ToolTip _tips = new() { ShowAlways = true, InitialDelay = 350 };
+    private Panel? _welcome;
+    private bool _welcomeDone;
     private readonly Button _youtube = new() { Text = "YT", FlatStyle = FlatStyle.Flat };
     private readonly Button _twitch = new() { Text = "Twitch", FlatStyle = FlatStyle.Flat };
     private readonly Button _browserBtn = new() { Text = "Browser", FlatStyle = FlatStyle.Flat };
@@ -97,6 +100,7 @@ internal sealed class OverlayForm : Form
         {
             _editing = !_editing;
             _lock.Text = _editing ? "Lock" : "Open";
+            RefreshTips();
         };
         _thru.Click += (_, _) =>
         {
@@ -113,6 +117,7 @@ internal sealed class OverlayForm : Form
             }
 
             ApplyPassThrough();
+            RefreshTips();
         };
         _back.Click += (_, _) =>
         {
@@ -157,6 +162,12 @@ internal sealed class OverlayForm : Form
         _browserBtn.ForeColor = Color.FromArgb(210, 230, 210);
         _browserBtn.BackColor = Color.FromArgb(24, 42, 28);
         _fade.BackColor = Color.FromArgb(28, 22, 14);
+        _tips.SetToolTip(_youtube, "Open YouTube.");
+        _tips.SetToolTip(_twitch, "Open Twitch.");
+        _tips.SetToolTip(_browserBtn, "Open any website. Type an address and press Enter.");
+        _tips.SetToolTip(_fade, "Opacity. Slide left to make the window more see-through.");
+        RefreshTips();
+        BuildWelcome();
         Resize += (_, _) => LayoutStreamer();
         LayoutStreamer();
 
@@ -391,6 +402,96 @@ internal sealed class OverlayForm : Form
             ChromeTop,
             Math.Max(10, ClientSize.Width - (ChromeEdge * 2)),
             Math.Max(10, ClientSize.Height - ChromeTop - ChromeEdge));
+        if (_welcome != null && !_welcomeDone)
+        {
+            var w = Math.Min(480, Math.Max(280, ClientSize.Width - 48));
+            var h = 292;
+            _welcome.Bounds = new Rectangle(Math.Max(8, (ClientSize.Width - w) / 2), ChromeTop + 18, w, h);
+            _welcome.BringToFront();
+        }
+    }
+
+    private void RefreshTips()
+    {
+        _tips.SetToolTip(_thru, _clickThrough
+            ? "Clicks pass through the video into WoW. Press to take clicks again."
+            : "Clicks land on the video. Press to pass clicks through into WoW.");
+        _tips.SetToolTip(_lock, _editing
+            ? "Lock the window so it stays put while you move in WoW."
+            : "Unlock so you can drag and resize the window again.");
+    }
+
+    private void BuildWelcome()
+    {
+        var folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Hearthscreen");
+        if (File.Exists(Path.Combine(folder, "welcome.seen")))
+        {
+            _welcomeDone = true;
+            return;
+        }
+
+        _welcome = new Panel { BackColor = Color.FromArgb(28, 22, 14) };
+        _welcome.Paint += (_, e) =>
+        {
+            using var pen = new Pen(Color.FromArgb(224, 176, 74), 2);
+            e.Graphics.DrawRectangle(pen, 1, 1, _welcome.Width - 3, _welcome.Height - 3);
+        };
+        var title = new Label
+        {
+            Text = "Welcome to Hearthscreen",
+            ForeColor = Color.FromArgb(224, 176, 74),
+            BackColor = Color.FromArgb(28, 22, 14),
+            Font = new Font(Font.FontFamily, 13, FontStyle.Bold),
+            AutoSize = false,
+            Bounds = new Rectangle(16, 12, 440, 26),
+        };
+        var body = new Label
+        {
+            ForeColor = Color.FromArgb(240, 220, 170),
+            BackColor = Color.FromArgb(28, 22, 14),
+            AutoSize = false,
+            Bounds = new Rectangle(16, 44, 448, 196),
+            Text =
+                "/hs, /hearthscreen or /halfscreen shows and hides this window.\n" +
+                "/hs help prints this again in chat.\n\n" +
+                "YT, Twitch and Browser open those sites.\n" +
+                "Paste a link in the address bar and press Enter.\n" +
+                "< and > go back and forward.\n" +
+                "Opacity fades the window.\n" +
+                "Click lets the video take clicks. Thru passes them into WoW.\n" +
+                "Lock keeps the window still. Open lets you move it again.\n" +
+                "Drag the gold bar to move. Drag the edges to resize. X hides it.",
+        };
+        var ok = new Button
+        {
+            Text = "Got it",
+            FlatStyle = FlatStyle.Flat,
+            ForeColor = Color.FromArgb(240, 220, 170),
+            BackColor = Color.FromArgb(48, 36, 16),
+            Bounds = new Rectangle(16, 248, 84, 28),
+        };
+        ok.Click += (_, _) =>
+        {
+            try
+            {
+                Directory.CreateDirectory(folder);
+                File.WriteAllText(Path.Combine(folder, "welcome.seen"), "1");
+            }
+            catch
+            {
+                // Still hide it for this run.
+            }
+
+            _welcomeDone = true;
+            if (_welcome != null)
+            {
+                _welcome.Visible = false;
+            }
+        };
+        _welcome.Controls.Add(title);
+        _welcome.Controls.Add(body);
+        _welcome.Controls.Add(ok);
+        Controls.Add(_welcome);
     }
 
     private bool HitTest(ref Message m)
@@ -771,7 +872,14 @@ internal sealed class OverlayForm : Form
         {
             var bar = _bar.RectangleToScreen(_bar.ClientRectangle);
             bar.Inflate(6, 8);
-            pass = !bar.Contains(cursor.X, cursor.Y);
+            var overUi = bar.Contains(cursor.X, cursor.Y);
+            if (!overUi && _welcome != null && _welcome.Visible)
+            {
+                var card = _welcome.RectangleToScreen(_welcome.ClientRectangle);
+                overUi = card.Contains(cursor.X, cursor.Y);
+            }
+
+            pass = !overUi;
         }
 
         if (pass == _passing)

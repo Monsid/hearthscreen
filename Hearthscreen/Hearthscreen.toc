@@ -1,6 +1,6 @@
 ## Interface: 120107, 16001
 ## Title: |cffE0B15AHearthscreen|r
-## Notes: /hs shows and hides the video window.
+## Notes: /hs shows the window. /hs help lists the controls.
 ## Author: Monsid
 ## Version: 2.0.0
 ## SavedVariables: HearthscreenDB
